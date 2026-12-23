@@ -72,6 +72,26 @@ def kanal(name: str, pkt: Path, privat: str, neu: list[dict], url: str = URL, mi
     return {"daten": text, "unterschrift": base64.b64encode(key.sign(text.encode())).decode()}
 
 
+def pruefe_geheim(name: str, privat: str, offen: dict[str, str]) -> None:
+    """Sagt verständlich, was im Secret steckt, ohne den geheimen Schlüssel zu zeigen."""
+    wo = f"SCHLUESSEL_{name.upper()} in der Umgebung „{name}“"
+    privat = privat.strip()
+    if not privat:
+        raise SystemExit(f"{wo} ist leer oder fehlt.")
+    if privat in offen.values():
+        raise SystemExit(f"In {wo} steht ein öffentlicher Schlüssel aus schluessel.json. Hinein gehört der Inhalt von {name}.txt.")
+    try:
+        k = Ed25519PrivateKey.from_private_bytes(base64.b64decode(privat, validate=True))
+    except ValueError:
+        raise SystemExit(f"In {wo} steht kein Schlüssel ({len(privat)} Zeichen statt 44). Hinein gehört der Inhalt von {name}.txt.") from None
+    ist = base64.b64encode(k.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
+    if ist == offen.get(name):
+        return
+    if ist in offen.values():
+        raise SystemExit(f"In {wo} steht der Schlüssel des anderen Kanals. Hinein gehört der Inhalt von {name}.txt.")
+    raise SystemExit(f"In {wo} steht ein Schlüssel aus einem anderen Paar. Sein öffentlicher Teil ist {ist}, im Repository steht {offen.get(name)}.")
+
+
 def update_datei(huelle: dict, pkt: Path, ziel: Path) -> None:
     with zipfile.ZipFile(ziel, "w") as z:
         z.writestr("kanal.json", json.dumps(huelle, ensure_ascii=False))
@@ -113,7 +133,9 @@ def haupt() -> None:
             raise SystemExit("--kanal fehlt")
         version = (WURZEL / "VERSION").read_text("utf-8").strip()
         pkt = a.aus / f"strom-waerme-{version}.tar.gz"
-        h = kanal(a.kanal, pkt, os.environ["SW_SCHLUESSEL_PRIVAT"], neuerungen(version))
+        privat = os.environ.get("SW_SCHLUESSEL_PRIVAT", "").strip()
+        pruefe_geheim(a.kanal, privat, paket.lade_schluessel(WURZEL / "starter/schluessel.json"))
+        h = kanal(a.kanal, pkt, privat, neuerungen(version))
         paket.pruefe_kanal(h, paket.lade_schluessel(WURZEL / "starter/schluessel.json"), a.kanal)   # passt der geheime zum öffentlichen Schlüssel?
         paket.schreibe_json(a.aus / f"{a.kanal}.json", h)
         update_datei(h, pkt, a.aus / f"strom-waerme-{version}-{a.kanal}.swupdate")

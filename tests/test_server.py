@@ -336,3 +336,13 @@ async def test_live_verbindung(an):
     await an.ruf("einstellungen", {"suchen": False}, "PUT")
     assert (await ws.receive_json(timeout=2)) == {"neu": "einstellungen"}
     await ws.close()
+
+
+def test_falsches_secret_wird_verstaendlich_gemeldet():
+    b, s, x = wz.neues_paar(), wz.neues_paar(), wz.neues_paar()
+    offen = {"beta": b[1], "stabil": s[1]}
+    wz.pruefe_geheim("beta", b[0] + "\n", offen)
+    for falsch, wort in (("", "leer"), (b[1], "öffentlicher"), (s[0], "anderen Kanals"), ("pbcopy < beta.txt", "kein Schlüssel"), (x[0], x[1])):
+        with pytest.raises(SystemExit) as err:
+            wz.pruefe_geheim("beta", falsch, offen)
+        assert wort in str(err.value) and (not falsch or falsch == b[1] or falsch not in str(err.value))
