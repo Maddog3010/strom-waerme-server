@@ -16,19 +16,24 @@ BRUECKE="${BRUECKE:-vmbr0}"
 SPEICHER="${SPEICHER:-$(pvesm status -content rootdir | awk 'NR>1 && $3=="active"{print $1; exit}')}"
 VORLAGEN="${VORLAGEN:-$(pvesm status -content vztmpl | awk 'NR>1 && $3=="active"{print $1; exit}')}"
 [ -n "$SPEICHER" ] || ende "Kein Speicher für Container gefunden. Gib ihn an: SPEICHER=local-lvm"
+FREI="$(pvesm status -storage "$SPEICHER" | awk 'NR>1{print int($6/1048576)}')"
+[ "${FREI:-0}" -ge 4 ] || ende "Auf $SPEICHER sind nur ${FREI:-0} GB frei. Es braucht mindestens 4 GB."
+[ "$FREI" -ge 10 ] || printf '\nHinweis: Auf %s sind nur noch %s GB frei. Räume dort bald auf.\n' "$SPEICHER" "$FREI"
 [ -n "$VORLAGEN" ] || ende "Kein Speicher für Vorlagen gefunden. Gib ihn an: VORLAGEN=local"
 
 sag "Vorlage Debian 13 wird bereitgestellt"
 pveam update >/dev/null || true
-VORLAGE="$(pveam available --section system | awk '$2 ~ /^debian-13-standard/ {print $2}' | sort -V | tail -1)"
-[ -n "$VORLAGE" ] || ende "Die Vorlage für Debian 13 wurde nicht gefunden. Es braucht Proxmox VE 8.4 oder neuer."
+# Proxmox bietet Vorlagen für mehrere Prozessorarten an. Nur die eigene lässt sich starten.
+BAUART="$(dpkg --print-architecture)"
+VORLAGE="$(pveam available --section system | awk -v a="_$BAUART.tar" '$2 ~ /^debian-13-standard/ && index($2, a) {print $2}' | sort -V | tail -1)"
+[ -n "$VORLAGE" ] || ende "Die Vorlage für Debian 13 ($BAUART) wurde nicht gefunden. Es braucht Proxmox VE 8.4 oder neuer."
 DA="$(pveam list "$VORLAGEN")"
 [[ "$DA" == *"$VORLAGE"* ]] || pveam download "$VORLAGEN" "$VORLAGE"
 
 sag "Container $CTID wird angelegt: 2 Kerne, 1 GB RAM, 8 GB Platte auf $SPEICHER"
 pct create "$CTID" "$VORLAGEN:vztmpl/$VORLAGE" --hostname strom-waerme --cores 2 --memory 1024 --swap 512 --rootfs "$SPEICHER:8" \
   --net0 "name=eth0,bridge=$BRUECKE,ip=dhcp" --unprivileged 1 --features nesting=1 --onboot 1 --timezone host --description "Strom & Wärme Server"
-pct start "$CTID"
+pct start "$CTID" || ende "Der Container $CTID startet nicht. Grund anzeigen: pct start $CTID --debug 1 | Entfernen: pct destroy $CTID"
 for _ in $(seq 40); do pct exec "$CTID" -- getent hosts raw.githubusercontent.com >/dev/null 2>&1 && break; sleep 1; done
 pct exec "$CTID" -- getent hosts raw.githubusercontent.com >/dev/null 2>&1 || ende "Der Container $CTID hat kein Internet. Prüfe Brücke und DHCP. Entfernen: pct stop $CTID; pct destroy $CTID"
 
