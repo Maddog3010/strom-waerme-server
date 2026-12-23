@@ -6,7 +6,7 @@
 2. Auf dem Mac im Projektordner die Schlüssel anlegen:
 
    ```
-   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+   python3 -m venv .venv && .venv/bin/pip install cryptography
    .venv/bin/python -m werkzeuge.paket schluessel
    ```
 
