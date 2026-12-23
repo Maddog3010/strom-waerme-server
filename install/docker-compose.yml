@@ -1,0 +1,10 @@
+services:
+  strom-waerme:
+    image: ghcr.io/maddog3010/strom-waerme-server:beta
+    ports: ["8099:8099"]
+    volumes: ["daten:/daten"]      # Datenbank, Sicherungen, Updates
+    environment: { TZ: Europe/Berlin }
+    restart: unless-stopped
+    stop_grace_period: 40s
+volumes:
+  daten:

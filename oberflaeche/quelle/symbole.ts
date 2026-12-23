@@ -1,0 +1,44 @@
+// Symbole im Glas-Stil: zwei Scheiben, darauf eine weiße Linie.
+import { svg } from "lit";
+
+const P = {
+  hoch: "M12 19V6M6.5 11.5 12 6l5.5 5.5M5 3.5h14",
+  runter: "M12 4v12M6.5 11 12 16.5 17.5 11M5 20h14",
+  zurueck: "M9 7 4.5 11.5 9 16M4.5 11.5H15a4.5 4.5 0 0 1 0 9h-3",
+  plus: "M12 5v14M5 12h14",
+  handy: "M7.5 3h9v18h-9ZM11 18h2",
+  tablet: "M3.5 5h17v14h-17ZM11 16.5h2",
+  lupe: "M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15 15l5 5",
+  schloss: "M6.5 11h11v9h-11ZM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
+  wind: "M3 9h11a3 3 0 1 0-3-3M3 13h15a3 3 0 1 1-3 3M3 17h7a2.4 2.4 0 1 1-2.4 2.4",
+  haus: "M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5M10 20v-5.5h4V20",
+  schild: "M12 3 5 5.8v5.4c0 4.4 2.9 7.6 7 9.3 4.1-1.7 7-4.9 7-9.3V5.8ZM12 8v4.5M12 15.5v.3",
+  glocke: "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15ZM10 20.5h4",
+  zahn: "M12 8.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4M12 3v3M12 18v3M3 12h3M18 12h3M5.7 5.7l2.1 2.1M16.2 16.2l2.1 2.1M5.7 18.3l2.1-2.1M16.2 7.8l2.1-2.1",
+  liste: "M8.5 6.5h11M8.5 12h11M8.5 17.5h11M4.5 6.5h.2M4.5 12h.2M4.5 17.5h.2",
+  stecker: "M9 3.5v5M15 3.5v5M6.5 8.5h11v3a5.5 5.5 0 0 1-11 0ZM12 17v4",
+  uhr: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17M12 7.5V12l3 2",
+  ok: "M5 12.5 10 17.5 19.5 7",
+  blitz: "M13 2.5 5.5 13.5h5L10 21.5l7.5-11h-5Z",
+  akku: "M5 7.5h12.5v9H5ZM20 10.5v3M8 10.5v3M11 10.5v3",
+  link: "M10 14a4 4 0 0 0 5.7.3l3-3a4 4 0 0 0-5.7-5.7L11.5 7M14 10a4 4 0 0 0-5.7-.3l-3 3A4 4 0 0 0 11 18.4L12.5 17",
+  kreuz: "M6 6l12 12M18 6 6 18",
+  weg: "M5 7h14M9.5 7V4.5h5V7M7 7l1 13h8l1-13M10.5 10.5v6M13.5 10.5v6",
+  brief: "M4 6h16v12H4ZM4.5 7l7.5 6 7.5-6",
+  person: "M12 4.5a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6M5 20c.6-4 3.3-6 7-6s6.4 2 7 6",
+  bild: "M4 5h16v14H4ZM4 16l5-5 4 4 2.5-2.5L20 17M15 9h.2",
+};
+export type Symbol = keyof typeof P;
+let nr = 0;
+
+export function glas(n: Symbol, farbe: string, groesse = 40) {
+  const i = ++nr;
+  return svg`<svg class="gi" width=${groesse} height=${groesse} viewBox="0 0 48 48" aria-hidden="true"><defs>
+    <linearGradient id="a${i}" x1="0" y1="0" x2=".8" y2="1"><stop offset="0" stop-color=${farbe}/><stop offset="1" stop-color=${farbe} stop-opacity=".62"/></linearGradient>
+    <linearGradient id="b${i}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".55" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity=".3"/></linearGradient></defs>
+    <rect x="9" y="3" width="34" height="34" rx="11" fill="url(#a${i})"/><rect x="4" y="9" width="36" height="35" rx="12" fill=${farbe} fill-opacity=".55"/>
+    <rect x="4" y="9" width="36" height="35" rx="12" fill="url(#b${i})" stroke="#fff" stroke-opacity=".75"/>
+    <g transform="translate(9.5 14) scale(1.04)" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d=${P[n]}/></g></svg>`;
+}
+export const linie = (n: Symbol, groesse = 20) =>
+  svg`<svg class="gi" width=${groesse} height=${groesse} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${P[n]}/></svg>`;

@@ -1,0 +1,536 @@
+"""Der Server: Webseite, Schnittstelle und Takt."""
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import json
+import logging
+import os
+import shutil
+import sys
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import aiohttp
+from aiohttp import WSMsgType, web
+
+from starter import sicherung
+from starter.paket import MAX_PAKET, PaketFehler, lies_json
+
+from .kern.benutzer import Abgelehnt, Benutzer
+from .kern.einstellungen import Einstellungen
+from .kern.speicher import Protokoll, Speicher
+from .kern.updates import Updates
+from .pruefung import check
+from .worker import TicketFehler, Worker
+
+WURZEL = Path(__file__).resolve().parent.parent
+LOG = logging.getLogger("stromwaerme")
+COOKIE = "sw_sitzung"
+KOPF = {
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cross-Origin-Opener-Policy": "same-origin",
+}
+NAMEN = {"kanal": "Update-Kanal", "suchen": "Updates suchen", "korrekturen_auto": "Korrekturen nachts einspielen", "neues_auto": "Neue Funktionen nachts einspielen",
+         "update_zeit": "Uhrzeit für Updates", "sicherung_zeit": "Uhrzeit für Sicherungen", "melden": "Version und Abstürze melden", "zeitzone": "Zeitzone"}
+
+
+class Kern:
+    """Alles, was die Teile voneinander brauchen."""
+
+    def __init__(self, daten: Path) -> None:
+        self.daten = Path(daten).resolve()
+        self.version = (WURZEL / "VERSION").read_text("utf-8").strip()
+        self.seit = time.time()
+        self.lauf = os.environ.get("SW_LAUF", "")
+        self.laeuft_auf = os.environ.get("SW_LAEUFT_AUF", "unbekannt")[:20]
+        self.sp = Speicher(self.daten / "strom-waerme.db")
+        self.p, self.e, self.benutzer = Protokoll(self.sp), Einstellungen(self.sp), Benutzer(self.sp)
+        self.http: aiohttp.ClientSession = None  # type: ignore[assignment]
+        self.updates, self.worker = Updates(self), Worker(self)
+        self.hoerer: dict[web.WebSocketResponse, str] = {}
+        self.dienste_fehler: list[str] = []
+
+    def melde(self, was: str) -> None:
+        """Allen offenen Seiten sagen, dass sich etwas geändert hat."""
+        for ws in list(self.hoerer):
+            if not ws.closed:
+                asyncio.get_running_loop().create_task(self._schick(ws, was))
+
+    async def _schick(self, ws: web.WebSocketResponse, was: str) -> None:
+        try:
+            await asyncio.wait_for(ws.send_json({"neu": was}), 5)
+        except (ConnectionError, RuntimeError, asyncio.TimeoutError):
+            self.hoerer.pop(ws, None)
+
+    async def sichere(self, art: str, wer: str, weil: str = "") -> str:
+        p = await asyncio.to_thread(sicherung.sichere, self.sp.pfad, self.daten / "sicherungen", art, self.version)
+        self.p.schreib(wer, "sicherung", "Sicherung angelegt und geprüft", weil)
+        self.melde("sicherungen")
+        return p.name
+
+
+K = web.AppKey("kern", Kern)
+r = web.RouteTableDef()
+
+
+# ---------------------------------------------------------------- Schutz
+def fehler(status: int, text: str) -> web.Response:
+    return web.json_response({"ok": False, "fehler": text}, status=status)
+
+
+def gut(**d) -> web.Response:
+    return web.json_response({"ok": True, **d})
+
+
+def darf(*rollen):
+    def w(f):
+        async def g(req: web.Request):
+            b = req.get("wer")
+            if not b:
+                return fehler(401, "Bitte melde dich an.")
+            if rollen and b["rolle"] not in rollen:
+                return fehler(403, "Das darf deine Rolle nicht.")
+            return await f(req)
+        g.__name__ = f.__name__
+        return g
+    return w
+
+
+admin = darf("admin")
+mensch = darf("admin", "familie")
+
+
+@web.middleware
+async def schutz(req: web.Request, handler):
+    k = req.app[K]
+    if req.path.startswith("/api/"):
+        if req.method not in ("GET", "HEAD") or req.path == "/api/live":
+            herkunft = req.headers.get("Origin")
+            if (herkunft and urlsplit(herkunft).netloc != req.host) or req.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+                return fehler(403, "Die Anfrage kommt von einer fremden Seite.")
+        req["wer"] = k.benutzer.wer(req.cookies.get(COOKIE, ""))
+    try:
+        a = await handler(req)
+    except (Abgelehnt, PaketFehler, TicketFehler) as err:
+        a = fehler(400, str(err))
+    except web.HTTPException as err:
+        if not req.path.startswith("/api/"):
+            raise
+        a = fehler(err.status, "Das gibt es nicht." if err.status == 404 else "Die Anfrage ist ungültig.")
+    except Exception:
+        LOG.exception("Fehler bei %s %s", req.method, req.path)
+        a = fehler(500, "Im Server ist ein Fehler aufgetreten.")
+    if not a.prepared:
+        for x, v in KOPF.items():
+            a.headers.setdefault(x, v)
+        if req.path.startswith("/api/"):
+            a.headers["Cache-Control"] = "no-store"
+    return a
+
+
+async def daten(req: web.Request) -> dict:
+    if req.content_type != "application/json":
+        raise web.HTTPBadRequest
+    try:
+        d = await req.json()
+    except (ValueError, UnicodeDecodeError) as err:
+        raise web.HTTPBadRequest from err
+    if not isinstance(d, dict):
+        raise web.HTTPBadRequest
+    return d
+
+
+def text(d: dict, k: str) -> str:
+    v = d.get(k, "")
+    if not isinstance(v, str):
+        raise web.HTTPBadRequest
+    return v
+
+
+def nummer(req: web.Request) -> int:
+    try:
+        return int(req.match_info["i"][:12])
+    except ValueError as err:
+        raise web.HTTPNotFound from err
+
+
+def mit_sitzung(token: str) -> web.Response:
+    a = gut()
+    a.set_cookie(COOKIE, token, max_age=3650 * 86400, httponly=True, samesite="Strict", path="/")
+    return a
+
+
+# ---------------------------------------------------------------- Anmeldung
+@r.get("/api/gesund")
+async def gesund(req):
+    k = req.app[K]
+    ok = k.sp.pruefe()
+    lokal = req.remote in ("127.0.0.1", "::1")
+    return web.json_response({"ok": ok, "version": k.version, **({"lauf": k.lauf} if lokal else {})}, status=200 if ok else 503)
+
+
+@r.get("/api/stand")
+async def stand(req):
+    k = req.app[K]
+    d = {"eingerichtet": k.benutzer.eingerichtet, "wer": req["wer"], "version": k.version}
+    if req["wer"]:
+        s = k.updates.stand()
+        d.update(update=bool(s["neu"] and not s["neu"]["uebersprungen"]), antworten=k.worker.ungelesen() if req["wer"]["rolle"] != "tablet" else 0)
+    return gut(**d)
+
+
+@r.post("/api/einrichten")
+async def einrichten(req):
+    k, d = req.app[K], await daten(req)
+    token = k.benutzer.richte_ein(text(d, "code"), text(d, "name"), text(d, "passwort"))
+    k.p.schreib(d["name"].strip(), "anmeldung", "Server eingerichtet")
+    return mit_sitzung(token)
+
+
+@r.post("/api/anmelden")
+async def anmelden(req):
+    k, d = req.app[K], await daten(req)
+    token = k.benutzer.melde_an(text(d, "name"), text(d, "passwort"), req.remote or "")
+    k.p.schreib(k.benutzer.wer(token)["name"], "anmeldung", "Angemeldet")
+    return mit_sitzung(token)
+
+
+@r.post("/api/koppeln")
+async def koppeln(req):
+    k, d = req.app[K], await daten(req)
+    token = k.benutzer.kopple(text(d, "code"), req.remote or "")
+    k.p.schreib(k.benutzer.wer(token)["name"], "anmeldung", "Tablet verbunden")
+    return mit_sitzung(token)
+
+
+@r.post("/api/abmelden")
+async def abmelden(req):
+    req.app[K].benutzer.melde_ab(req.cookies.get(COOKIE, ""))
+    a = gut()
+    a.del_cookie(COOKIE, path="/")
+    return a
+
+
+# ---------------------------------------------------------------- Benutzer
+@r.get("/api/benutzer")
+@admin
+async def benutzer(req):
+    return gut(benutzer=req.app[K].benutzer.liste())
+
+
+@r.post("/api/benutzer")
+@admin
+async def benutzer_neu(req):
+    k, d = req.app[K], await daten(req)
+    i = k.benutzer.lege_an(text(d, "name"), text(d, "rolle"), text(d, "passwort"))
+    k.p.schreib(req["wer"]["name"], "benutzer", f"{' '.join(d['name'].split())} angelegt")
+    return gut(id=i)
+
+
+@r.delete("/api/benutzer/{i}")
+@admin
+async def benutzer_weg(req):
+    k, i = req.app[K], nummer(req)
+    if i == req["wer"]["id"]:
+        return fehler(400, "Dich selbst kannst du nicht löschen.")
+    b = k.benutzer.loesche(i)
+    k.p.schreib(req["wer"]["name"], "benutzer", f"{b['name']} gelöscht")
+    return gut()
+
+
+@r.post("/api/benutzer/{i}/passwort")
+@mensch
+async def passwort(req):
+    k, d, i, wer = req.app[K], await daten(req), nummer(req), req["wer"]
+    if i != wer["id"] and wer["rolle"] != "admin":
+        return fehler(403, "Das darf deine Rolle nicht.")
+    if not k.benutzer.bremse.frei(f"p:{wer['id']}"):
+        return fehler(400, "Zu viele Versuche. Warte 15 Minuten.")
+    if not k.benutzer.pruefe_passwort_von(wer["id"], text(d, "bisher")[:200]):
+        k.benutzer.bremse.daneben(f"p:{wer['id']}")
+        return fehler(400, "Dein eigenes Passwort stimmt nicht.")
+    b = k.benutzer.neues_passwort(i, text(d, "passwort"), req.cookies.get(COOKIE, "") if i == wer["id"] else "")
+    k.p.schreib(wer["name"], "benutzer", f"Neues Passwort für {b['name']}")
+    return gut()
+
+
+@r.post("/api/benutzer/{i}/code")
+@admin
+async def tablet_code(req):
+    return gut(code=req.app[K].benutzer.tablet_code(nummer(req)))
+
+
+# ---------------------------------------------------------------- Übersicht, Einstellungen, Protokoll
+@r.get("/api/uebersicht")
+@darf()
+async def uebersicht(req):
+    k = req.app[K]
+    s, p = sicherung.liste(k.daten / "sicherungen"), shutil.disk_usage(k.daten)
+    belegt = sum(f.stat().st_size for o in ("programm", "sicherungen", "pakete") for f in (k.daten / o).rglob("*") if f.is_file()) + k.sp.pfad.stat().st_size
+    ab = [a for a in lies_json(k.daten / "starter" / "abstuerze.json", []) or [] if time.time() - a["zeit"] < 86400]
+    return gut(seit=int(k.seit), version=k.version, laeuft_auf=k.laeuft_auf, abstuerze=len(ab), sicherung=s[0]["zeit"] if s else 0, belegt=belegt, frei=p.free, gesamt=p.total)
+
+
+@r.get("/api/einstellungen")
+@mensch
+async def einstellungen(req):
+    return gut(einstellungen=req.app[K].e.alle())
+
+
+@r.put("/api/einstellungen")
+@admin
+async def einstellungen_setzen(req):
+    k, d = req.app[K], await daten(req)
+    try:
+        neu = k.e.setze(d)
+    except ValueError as err:
+        return fehler(400, f"„{NAMEN.get(str(err), 'Diese Einstellung')}“ hat einen ungültigen Wert.")
+    wort = lambda v: {True: "an", False: "aus", "beta": "Beta", "stabil": "Stabil"}.get(v, v)  # noqa: E731
+    for n, (alt, jetzt) in neu.items():
+        k.p.schreib(req["wer"]["name"], "einstellung", f"{NAMEN[n]}: {wort(jetzt)}", f"vorher {wort(alt)}")
+    if "melden" in neu and not k.e["melden"]:
+        k.starte(k.worker.melden_aus())
+    if "kanal" in neu:
+        k.sp.setze("update.neu", None)
+        k.starte(k.updates.pruefen(req["wer"]["name"]))
+    k.melde("einstellungen")
+    return gut(einstellungen=k.e.alle())
+
+
+@r.get("/api/protokoll")
+@mensch
+async def protokoll(req):
+    vor = req.query.get("vor", "0")
+    return gut(eintraege=req.app[K].p.lies(int(vor) if vor.isdigit() and len(vor) < 15 else 0))
+
+
+# ---------------------------------------------------------------- Updates
+@r.get("/api/updates")
+@mensch
+async def updates(req):
+    return gut(**req.app[K].updates.stand())
+
+
+@r.post("/api/updates/{tat:pruefen|installieren|ueberspringen|zurueck|gesehen}")
+@admin
+async def updates_tun(req):
+    k, d, wer, tat = req.app[K], await daten(req), req["wer"]["name"], req.match_info["tat"]
+    if tat == "pruefen":
+        return gut(**await k.updates.pruefen(wer))
+    if tat == "installieren":
+        k.updates.installieren(text(d, "version"), wer)
+    elif tat == "ueberspringen":
+        k.updates.ueberspringen(text(d, "version"), wer)
+    elif tat == "zurueck":
+        k.updates.zurueck(wer)
+    else:
+        k.sp.setze("update.gesehen", int(time.time()))
+    k.melde("updates")
+    return gut(**k.updates.stand())
+
+
+@r.post("/api/updates/datei")
+@admin
+async def updates_datei(req):
+    roh = bytearray()
+    async for b in req.content.iter_chunked(1 << 16):
+        roh += b
+        if len(roh) > MAX_PAKET + 1_000_000:
+            return fehler(413, "Die Datei ist zu groß.")
+    return gut(**await req.app[K].updates.aus_datei(bytes(roh), req["wer"]["name"]))
+
+
+@r.get("/api/updates/fortschritt")
+@mensch
+async def fortschritt(req):
+    return gut(fortschritt=lies_json(req.app[K].daten / "starter" / "fortschritt.json"))
+
+
+# ---------------------------------------------------------------- Sicherungen
+@r.get("/api/sicherungen")
+@admin
+async def sicherungen(req):
+    return gut(sicherungen=sicherung.liste(req.app[K].daten / "sicherungen"))
+
+
+@r.post("/api/sicherungen")
+@admin
+async def sicherung_neu(req):
+    await daten(req)
+    return gut(name=await req.app[K].sichere("hand", req["wer"]["name"]))
+
+
+@r.post("/api/sicherungen/einspielen")
+@admin
+async def sicherung_einspielen(req):
+    k, d = req.app[K], await daten(req)
+    if text(d, "name") not in {s["name"] for s in sicherung.liste(k.daten / "sicherungen")}:
+        return fehler(400, "Diese Sicherung gibt es nicht.")
+    k.updates.einspielen(d["name"], req["wer"]["name"])
+    return gut()
+
+
+# ---------------------------------------------------------------- Fehler-Check
+@r.get("/api/pruefung")
+@mensch
+async def pruefung(req):
+    return gut(gruppen=check.katalog())
+
+
+@r.post("/api/pruefung")
+@mensch
+async def pruefung_los(req):
+    k, d = req.app[K], await daten(req)
+    i, mess = text(d, "punkt"), check.sauber(d.get("mess"))
+    if i != "alles" and i not in check.PUNKTE:
+        raise web.HTTPNotFound
+    erg = await (check.pruefe_alles(k, mess) if i == "alles" else check.pruefe(k, i, mess))
+    return gut(ergebnis=erg, bericht=check.bericht(k, erg, mess))
+
+
+# ---------------------------------------------------------------- Tickets
+@r.get("/api/tickets")
+@mensch
+async def tickets(req):
+    k = req.app[K]
+    k.starte(k.worker.abholen(sofort=True))
+    return gut(tickets=k.worker.liste(), abwesend=k.sp.wert("ticket.abwesend", ""))
+
+
+@r.post("/api/tickets")
+@mensch
+async def ticket_neu(req):
+    k, d = req.app[K], await daten(req)
+    nr = await k.worker.neu(text(d, "art"), text(d, "betreff"), text(d, "text"), text(d, "bild"), text(d, "bericht"))
+    k.p.schreib(req["wer"]["name"], "ticket", "Ticket geschrieben")
+    return gut(nr=nr)
+
+
+@r.delete("/api/tickets")
+@admin
+async def tickets_weg(req):
+    k = req.app[K]
+    await k.worker.vergiss()
+    k.p.schreib(req["wer"]["name"], "ticket", "Alle Tickets gelöscht")
+    return gut()
+
+
+@r.get("/api/tickets/{i}")
+@mensch
+async def ticket(req):
+    k = req.app[K]
+    t = k.worker.eines(nummer(req))
+    k.worker.gelesen(t["nr"])
+    k.starte(k.worker.abholen(sofort=True))
+    return gut(ticket=t)
+
+
+@r.post("/api/tickets/{i}/{tat:antworten|schliessen}")
+@mensch
+async def ticket_tun(req):
+    k, d, i = req.app[K], await daten(req), nummer(req)
+    if req.match_info["tat"] == "antworten":
+        await k.worker.antworte(i, text(d, "text"), text(d, "bild"))
+    else:
+        await k.worker.schliesse(i)
+    return gut(ticket=k.worker.eines(i))
+
+
+# ---------------------------------------------------------------- Live-Verbindung und Oberfläche
+@r.get("/api/live")
+@darf()
+async def live(req):
+    k = req.app[K]
+    ws = web.WebSocketResponse(heartbeat=25, max_msg_size=4096)
+    await ws.prepare(req)
+    k.hoerer[ws] = req["wer"]["rolle"]
+    await ws.send_json({"version": k.version})
+    try:
+        async for m in ws:
+            if m.type == WSMsgType.TEXT and m.data == "ping":
+                if not k.benutzer.wer(req.cookies.get(COOKIE, "")):
+                    break
+                await ws.send_json({"pong": 1})
+    finally:
+        k.hoerer.pop(ws, None)
+    return ws
+
+
+UI = WURZEL / "oberflaeche" / "fertig"
+
+
+@r.get("/{pfad:(?!api/).*}")
+async def seite(req):
+    p = (UI / req.match_info["pfad"]).resolve()
+    if req.match_info["pfad"] and p.is_relative_to(UI) and p.is_file():
+        fest = p.is_relative_to(UI / "a")
+        return web.FileResponse(p, headers={"Cache-Control": "public, max-age=31536000, immutable" if fest else "no-cache"})
+    if "." in req.match_info["pfad"].rsplit("/", 1)[-1]:
+        raise web.HTTPNotFound
+    return web.FileResponse(UI / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+# ---------------------------------------------------------------- Takt und Start
+async def takt(k: Kern) -> None:
+    while True:
+        jetzt = dt.datetime.now(k.e.zone)
+        for name, f in (("Sicherung", _nacht(k, jetzt)), ("Updates", k.updates.takt(jetzt)), ("Tickets", k.worker.takt())):
+            try:
+                await f
+                if name in k.dienste_fehler:
+                    k.dienste_fehler.remove(name)
+            except Exception:
+                LOG.exception("%s: Takt fehlgeschlagen", name)
+                if name not in k.dienste_fehler:
+                    k.dienste_fehler.append(name)
+        await asyncio.sleep(max(1, 60 - dt.datetime.now().second))
+
+
+async def _nacht(k: Kern, jetzt: dt.datetime) -> None:
+    heute = jetzt.date().isoformat()
+    if jetzt.strftime("%H:%M") >= k.e["sicherung_zeit"] and k.sp.wert("sicherung.tag") != heute and k.benutzer.eingerichtet:
+        k.sp.setze("sicherung.tag", heute)
+        await k.sichere("nacht", "Server", "jeden Tag von selbst")
+        k.p.raeume_auf()
+
+
+def baue(kern: Kern, mit_takt: bool = True) -> web.Application:
+    app = web.Application(middlewares=[schutz], client_max_size=4 * 1024 * 1024)
+    app[K] = kern
+    app.add_routes(r)
+    laeufer: set[asyncio.Task] = set()
+
+    def starte(coro) -> None:
+        t = asyncio.get_running_loop().create_task(coro)
+        laeufer.add(t)
+        t.add_done_callback(lambda x: (laeufer.discard(x), x.cancelled() or not x.exception() or LOG.error("Nebenaufgabe fehlgeschlagen", exc_info=x.exception())))
+
+    kern.starte = starte  # type: ignore[attr-defined]
+
+    async def leben(_):
+        kern.http = aiohttp.ClientSession(headers={"User-Agent": f"strom-waerme-server/{kern.version}"})
+        t = asyncio.create_task(takt(kern)) if mit_takt else None
+        yield
+        for ws in list(kern.hoerer):
+            await ws.close(code=1001)
+        for x in [*laeufer, *([t] if t else [])]:
+            x.cancel()
+        await asyncio.gather(*laeufer, *([t] if t else []), return_exceptions=True)
+        await kern.http.close()
+        kern.sp.close()
+
+    app.cleanup_ctx.append(leben)
+    return app
+
+
+def haupt() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
+    logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
+    kern = Kern(Path(os.environ.get("SW_DATEN", "/daten")))
+    kern.p.schreib("Server", "start", f"Version {kern.version} gestartet")
+    if not kern.benutzer.eingerichtet:
+        c = kern.benutzer.einrichtungs_code()
+        print(f"\n  Einrichtungs-Code: {c[:3]} {c[3:]}\n", flush=True)
+    web.run_app(baue(kern), host=os.environ.get("SW_BIND", "0.0.0.0"), port=int(os.environ.get("SW_PORT", 8099)), print=None, shutdown_timeout=5)
