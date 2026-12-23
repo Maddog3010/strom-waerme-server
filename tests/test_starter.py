@@ -51,7 +51,9 @@ class Lauf:
         self.log = tmp / "log.txt"
         self.o = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         self.erst = tmp / "erst"
-        wz.paket.entpacke(wz.baue(tmp / "d0"), self.erst, "0.1.0")
+        _, p = lege_bereit(self, tmp, self.privat, "0.1.0")
+        wz.paket.entpacke(p, self.erst, "0.1.0")
+        (self.netz / "kanal/beta.json").unlink()
 
     def __setitem__(self, weg, b):      # lege_bereit schreibt hierhin
         f = self.netz / weg.lstrip("/")

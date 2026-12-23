@@ -52,6 +52,7 @@ async def c(aiohttp_client, tmp_path, monkeypatch, gegen, schluessel):
     monkeypatch.setenv("SW_KANAL_URL", gegen.url + "/kanal")
     monkeypatch.setenv("SW_WORKER_URL", gegen.url)
     k = Kern(tmp_path / "daten")
+    k.version = "0.1.0"                     # die Tests rund um Updates zählen von hier aus
     cl = await aiohttp_client(baue(k, mit_takt=False))
     cl.k = k
 

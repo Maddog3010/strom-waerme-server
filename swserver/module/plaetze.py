@@ -1,0 +1,85 @@
+"""Plätze: Jedes Modul sagt, was es braucht. Auf einen Platz kommt ein Dienst oder ein Gerät.
+
+Genau ein Platz je Modul ist Pflicht. Ohne ihn arbeitet das Modul nicht und sagt, was fehlt.
+"""
+from __future__ import annotations
+
+from ..verbindungen import arten
+from ..verbindungen.dienst import Stoerung
+
+MODULE = {
+    "wetter": {"titel": "Wetter", "plaetze": {
+        "vorhersage": {"titel": "Vorhersage und Warnungen", "frage": "Woher kommt das Wetter?", "pflicht": True, "dienste": ["dwd"], "arten": []},
+        "schutz": {"titel": "Bevölkerungsschutz", "frage": "Auch Meldungen des Bevölkerungsschutzes?", "dienste": ["nina"], "arten": []},
+        "station": {"titel": "Eigener Wind und Temperatur", "frage": "Hast du eine Wetterstation?", "dienste": [], "arten": ["wetterstation", "raumklima"]},
+        "regen": {"titel": "Regen vor Ort", "frage": "Hast du einen Regenmelder?", "dienste": [], "arten": ["regenmelder", "wetterstation"]},
+    }},
+}
+
+
+class Module:
+    def __init__(self, k) -> None:
+        self.k, self.sp = k, k.sp
+
+    def titel(self, m: str) -> str:
+        return MODULE[m]["titel"] if m in MODULE else m
+
+    def platz_titel(self, m: str, p: str) -> str:
+        return MODULE[m]["plaetze"][p]["titel"] if m in MODULE and p in MODULE[m]["plaetze"] else p
+
+    def _platz(self, m: str, p: str) -> dict:
+        if m not in MODULE or p not in MODULE[m]["plaetze"]:
+            raise Stoerung("Diesen Platz gibt es nicht.")
+        return MODULE[m]["plaetze"][p]
+
+    def belegt(self, m: str) -> dict[str, dict]:
+        return {x["platz"]: x for x in self.sp.alle("SELECT p.platz, p.geraet, v.art dienst FROM platz p LEFT JOIN verbindung v ON v.id=p.verbindung WHERE p.modul=?", m)}
+
+    def fuelle(self, dienst: str) -> None:
+        """Ein neu verbundener Dienst kommt von selbst auf seinen Platz, wenn der noch frei ist."""
+        for m, x in MODULE.items():
+            for p, y in x["plaetze"].items():
+                if dienst in y["dienste"]:
+                    self.sp.tu("INSERT OR IGNORE INTO platz(modul, platz, verbindung) SELECT ?, ?, id FROM verbindung WHERE art=?", m, p, dienst)
+
+    def setze(self, m: str, p: str, dienst: str = "", geraet: int = 0, wer: str = "") -> None:
+        y = self._platz(m, p)
+        if dienst:
+            if dienst not in y["dienste"] or not (v := self.sp.eine("SELECT id FROM verbindung WHERE art=?", dienst)):
+                raise Stoerung("Dieser Dienst passt nicht auf den Platz oder ist nicht verbunden.")
+            self.sp.tu("INSERT OR REPLACE INTO platz(modul, platz, verbindung, geraet) VALUES(?,?,?,NULL)", m, p, v["id"])
+        elif geraet:
+            if not y["arten"]:
+                raise Stoerung("Auf diesen Platz gehört ein Dienst.")
+            self.k.verb.geraet(geraet)
+            self.sp.tu("INSERT OR REPLACE INTO platz(modul, platz, verbindung, geraet) VALUES(?,?,NULL,?)", m, p, geraet)
+        else:
+            self.sp.tu("DELETE FROM platz WHERE modul=? AND platz=?", m, p)
+        self.k.p.schreib(wer, "geraet", f"{self.titel(m)}: {y['titel']} {'belegt' if dienst or geraet else 'frei'}")
+        self.k.melde("verbindungen")
+
+    def zeige(self, m: str) -> dict:
+        b, r = self.belegt(m), []
+        for p, y in MODULE[m]["plaetze"].items():
+            x, inhalt = b.get(p), None
+            if x and x["dienst"]:
+                d = self.k.verb.laufend.get(x["dienst"])
+                inhalt = {"art": "dienst", "dienst": x["dienst"], "name": d.name if d else x["dienst"], "stand": d.stand() if d else {"art": "verbindet", "text": "", "zeit": 0}}
+            elif x and x["geraet"]:
+                inhalt = {"art": "geraet", **{a: v for a, v in self.k.verb.zeige(self.k.verb.geraet(x["geraet"])).items() if a in ("id", "name", "haupt", "stand", "bild", "ohne")}}
+            r.append({"id": p, "titel": y["titel"], "frage": y["frage"], "pflicht": bool(y.get("pflicht")), "dienste": y["dienste"], "inhalt": inhalt})
+        return {"plaetze": r, "bereit": all(x["inhalt"] for x in r if x["pflicht"]), "gefuehrt": bool(self.sp.wert(f"modul.{m}.gefuehrt"))}
+
+    def vorschlaege(self, m: str, p: str) -> list[dict]:
+        """Geräte, die auf den Platz passen: zuerst schon ausgewählte, dann die übrigen aus Home Assistant."""
+        y, ha = self._platz(m, p), self.k.verb.ha
+        r = [{"id": g["id"], "fremd": g["fremd"], "name": g["name"], "text": arten.ARTEN[g["art"]]["titel"], "bild": arten.ARTEN[g["art"]]["bild"], "kurz": self.k.verb.zeige(g)["haupt"], "rang": y["arten"].index(g["art"])}
+             for g in self.k.verb.gewaehlt() if g["art"] in y["arten"] and not g["fehlt"]]
+        da = {x["fremd"] for x in r}
+        if ha and ha.geladen and y["arten"]:
+            for gr in ha.liste():
+                if gr["id"] == "ohne":
+                    continue
+                r += [{"id": 0, "fremd": g["fremd"], "name": g["name"], "text": gr["name"], "bild": g["bild"], "kurz": g["kurz"].removeprefix("gerade "), "rang": y["arten"].index(g["art"])}
+                      for g in gr["geraete"] if g["art"] in y["arten"] and g["fremd"] not in da and g["kurz"]]
+        return sorted(r, key=lambda x: (x["rang"], not x["id"], x["name"].lower()))

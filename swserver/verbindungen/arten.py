@@ -1,0 +1,178 @@
+"""Was ist das für ein Gerät, welche Sensoren braucht der Server davon, und zu welchen Modulen passt es?
+
+Eine Entität kommt hier als dict an: {"e" (fester Schlüssel), "id" (entity_id), "name", "bereich", "klasse", "zustand", "einheit", "rubrik"}.
+"""
+from __future__ import annotations
+
+import re
+
+GEBAUT = {"Wetter"}
+ZAHL = {"km/h": ("km/h", 1), "m/s": ("km/h", 3.6), "mph": ("km/h", 1.609344), "kn": ("km/h", 1.852), "ft/s": ("km/h", 1.09728),
+        "W": ("W", 1), "kW": ("W", 1000), "MW": ("W", 1e6), "Wh": ("kWh", .001), "kWh": ("kWh", 1), "MWh": ("kWh", 1000),
+        "°C": ("°C", 1), "°F": ("°C", None), "K": ("°C", None), "mm": ("mm", 1), "cm": ("mm", 10), "in": ("mm", 25.4), "mm/h": ("mm/h", 1), "in/h": ("mm/h", 25.4), "l/m²": ("mm", 1),
+        "hPa": ("hPa", 1), "mbar": ("hPa", 1), "Pa": ("hPa", .01), "kPa": ("hPa", 10), "inHg": ("hPa", 33.8639), "%": ("%", 1), "°": ("°", 1)}
+LEER = {"unavailable", "unknown", "none", ""}
+
+
+def r(titel: str, klassen: str, muster: str = "", nicht: str = "", bereich: str = "sensor", pflicht: bool = False) -> dict:
+    return {"titel": titel, "klassen": set(klassen.split()), "muster": re.compile(muster, re.I) if muster else None, "nicht": re.compile(nicht, re.I) if nicht else None, "bereich": set(bereich.split()), "pflicht": pflicht}
+
+
+INNEN = r"innen|indoor|inside|wohn|batter|akku|cpu|chip|gerät|board|taupunkt|dew|gefühlt|feels|wind ?chill"
+TEMP, FEUCHTE = r("Temperatur", "temperature", r"außen|aussen|outdoor|outside", INNEN), r("Luftfeuchte", "humidity moisture", r"außen|aussen|outdoor|outside", r"innen|indoor|inside|boden|soil|wohn")
+# Reihenfolge zählt: Die erste Art, die passt, gewinnt.
+ARTEN: dict[str, dict] = {
+    "wetterstation": {"titel": "Wetterstation", "bild": "wind", "module": ["Wetter", "Rollläden", "Garten"], "rollen": {
+        "temp": TEMP, "feuchte": FEUCHTE, "wind": r("Wind", "wind_speed", r"mittel|average|avg|wind ?speed|windgeschw", r"böe|boee|gust|max|spitze"),
+        "boeen": r("Böen", "wind_speed", r"böe|boee|gust|spitze", pflicht=True), "richtung": r("Windrichtung", "wind_direction"),
+        "regenrate": r("Regen jetzt", "precipitation_intensity"), "regensumme": r("Regen heute", "precipitation", r"tag|heute|day|daily|today", r"monat|month|jahr|year|woche|week|total|gesamt"),
+        "druck": r("Luftdruck", "atmospheric_pressure pressure", r"rel|sea|meeres", r"abs")}},
+    "regenmelder": {"titel": "Regenmelder", "bild": "tropfen", "module": ["Wetter", "Rollläden", "Garten"], "rollen": {
+        "nass": r("Es regnet", "moisture", r"regen|rain", bereich="binary_sensor"), "regenrate": r("Regen jetzt", "precipitation_intensity"),
+        "regensumme": r("Regen heute", "precipitation", r"tag|heute|day|daily|today", r"monat|month|jahr|year|woche|week|total|gesamt")}},
+    "wallbox": {"titel": "Wallbox", "bild": "auto", "module": ["E-Auto", "Hausfluss"], "rollen": {"leistung": r("Leistung jetzt", "power"), "energie": r("Geladen gesamt", "energy", r"total|gesamt")}},
+    "speicher": {"titel": "Batteriespeicher", "bild": "akku", "module": ["Batteriespeicher", "Energie", "Hausfluss"], "rollen": {
+        "ladung": r("Ladung", "battery", r"soc|ladung|charge|state"), "leistung": r("Leistung jetzt", "power", r"batter|speicher|storage|akku")}},
+    "zaehler": {"titel": "Stromzähler", "bild": "blitz", "module": ["Energie", "Hausfluss", "E-Auto", "Batteriespeicher"], "rollen": {
+        "leistung": r("Leistung jetzt", "power", r"wirkleistung(?!.*(phase|l[123]))|netz|grid|saldo|total|gesamt", r"blind|schein|reactive|apparent|phase|l[123]\b|tag|heute|day|solar|pv", pflicht=True),
+        "bezug": r("Bezug vom Netz", "energy", r"bezug|bezogen|import|purchas|consumed|verbrauch.*(gesamt|total)", r"einspeis|eingespeist|export|return|blind|react|tag|heute|day|today|monat|month|jahr"),
+        "einspeisung": r("Einspeisung", "energy", r"einspeis|eingespeist|export|return|feed|produced|geliefert", r"blind|react|tag|heute|day|today|monat|month|jahr")}},
+    "solar": {"titel": "Solaranlage", "bild": "sonne", "module": ["Energie", "Hausfluss", "Solar-Prognose"], "rollen": {
+        "leistung": r("Leistung jetzt", "power", r"ac|pv|solar|leistung|power", r"blind|schein|reactive|apparent|batter"), "ertrag": r("Ertrag gesamt", "energy", r"total|gesamt", r"tag|day|heute|jahr|year|monat")}},
+    "heizung": {"titel": "Heizung", "bild": "flamme", "module": ["Fenster & Heizung"], "rollen": {"klima": r("Regler", "", bereich="climate")}},
+    "beschattung": {"titel": "Rollladen oder Markise", "bild": "rollo", "module": ["Rollläden", "Wetter"], "rollen": {"behang": r("Antrieb", "", bereich="cover")}},
+    "tor": {"titel": "Tor", "bild": "tor", "module": ["Sicherheit"], "rollen": {"tor": r("Antrieb", "", bereich="cover")}},
+    "fenster": {"titel": "Fensterkontakt", "bild": "fenster", "module": ["Fenster & Heizung", "Wetter"], "rollen": {"offen": r("Offen", "window door opening garage_door", bereich="binary_sensor")}},
+    "steckdose": {"titel": "Steckdose mit Messung", "bild": "stecker", "module": ["Gerätestrom"], "rollen": {"leistung": r("Leistung jetzt", "power"), "schalter": r("Schalter", "", bereich="switch"), "energie": r("Verbrauch gesamt", "energy")}},
+    "licht": {"titel": "Licht", "bild": "lampe", "module": ["Licht"], "rollen": {"licht": r("Licht", "", bereich="light")}},
+    "luft": {"titel": "Lüftung", "bild": "wind", "module": ["Lüftung"], "rollen": {"luefter": r("Lüfter", "", bereich="fan")}},
+    "sauger": {"titel": "Saugroboter", "bild": "kreis", "module": ["Saugroboter"], "rollen": {"sauger": r("Roboter", "", bereich="vacuum")}},
+    "musik": {"titel": "Lautsprecher oder TV", "bild": "ton", "module": ["Musik"], "rollen": {"spieler": r("Wiedergabe", "", bereich="media_player")}},
+    "handy": {"titel": "Handy", "bild": "handy", "module": [], "rollen": {"ort": r("Standort", "", bereich="device_tracker")}},
+    "wasser": {"titel": "Wassermelder", "bild": "tropfen", "module": ["Sicherheit"], "rollen": {"nass": r("Wasser erkannt", "moisture", bereich="binary_sensor")}},
+    "raumklima": {"titel": "Temperaturfühler", "bild": "thermo", "module": ["Fenster & Heizung", "Wetter"], "rollen": {"temp": r("Temperatur", "temperature"), "feuchte": r("Luftfeuchte", "humidity")}},
+    "strom": {"titel": "Strommessung", "bild": "blitz", "module": ["Gerätestrom"], "rollen": {"leistung": r("Leistung jetzt", "power"), "energie": r("Verbrauch gesamt", "energy")}},
+    "sonst": {"titel": "Gerät", "bild": "link", "module": [], "rollen": {}},
+}
+NAMEN = {"wallbox": r"wallbox|ladestation|go-?e ?charger|\bkeba\b|easee|openwb|evcc|charge ?point", "speicher": r"speicher|battery storage|hausbatterie|\bbyd\b|powerwall|akku ?pack|batterie(?!stand)",
+         "solar": r"wechselrichter|inverter|photovolta|\bpv\b|solar(?!net)|symo|\bgen24\b", "zaehler": r"zähler|zaehler|smart ?meter|\bmeter\b|tibber|pulse|\b3em\b|\bp1\b", "regenmelder": r"regen|rain|niederschlag"}
+NAMEN = {k: re.compile(v, re.I) for k, v in NAMEN.items()}
+PERIODE = re.compile(r"\b(tag|heute|day|daily|today|täglich)\b", re.I)
+VERBRAUCH = re.compile(r"verbrauch|consum|usage", re.I)
+
+
+def zahlwert(zustand: object) -> float | None:
+    try:
+        v = float(str(zustand))
+    except ValueError:
+        return None
+    return v if v == v and abs(v) != float("inf") else None
+
+
+def wert(e: dict, mal: int = 1) -> tuple[object, str]:
+    """Zustand in der Einheit, mit der der Server rechnet. None heißt: gerade kein Wert."""
+    z = e.get("zustand")
+    if z is None or str(z).lower() in LEER:
+        return None, ""
+    v = zahlwert(z)
+    if e["bereich"] in ("sensor", "number", "input_number") and v is not None:
+        ein = e.get("einheit") or ""
+        if ein in ("°F", "K"):
+            return round((v - 32) / 1.8 if ein == "°F" else v - 273.15, 2), "°C"
+        neu, f = ZAHL.get(ein, (ein, 1))
+        return round(v * f * mal, 4), neu
+    if e["bereich"] in ("binary_sensor", "switch", "light", "fan", "input_boolean"):
+        return str(z) == "on", ""
+    return (v * mal if v is not None else str(z)[:60]), e.get("einheit") or ""
+
+
+def _punkte(rolle: dict, e: dict) -> int:
+    if e["bereich"] not in rolle["bereich"] or (rolle["klassen"] and e.get("klasse") not in rolle["klassen"]):
+        return 0
+    n = f"{e['name']} {e['id'].split('.', 1)[-1].replace('_', ' ')}"
+    p = 10 + (6 if rolle["muster"] and rolle["muster"].search(n) else 0) - (20 if rolle["nicht"] and rolle["nicht"].search(n) else 0)
+    return p - (4 if e.get("rubrik") else 0) - (1 if wert(e)[0] is None else 0) - (9 if hinweis(e) else 0)
+
+
+def ordne(art: str, ent: list[dict]) -> dict[str, str]:
+    """Für jede Rolle die beste Entität, jede höchstens einmal. Unsichere Treffer bleiben frei."""
+    rollen, genommen, r_ = ARTEN[art]["rollen"], set(), {}
+    paare = sorted(((_punkte(ro, e), i, e["e"], n) for n, ro in rollen.items() for i, e in enumerate(ent)), key=lambda x: (-x[0], x[1]))
+    for p, _, key, n in paare:
+        braucht = 14 if art == "zaehler" and n != "leistung" else 5
+        if p >= braucht and n not in r_ and key not in genommen:
+            r_[n] = key
+            genommen.add(key)
+    return r_
+
+
+def erkenne(name: str, ent: list[dict], integration: str = "") -> str:
+    """Die Art eines Geräts aus Namen und Sensoren."""
+    klassen = {(e["bereich"], e.get("klasse")) for e in ent if e.get("rubrik") != "diagnostic"}
+    bereiche = {b for b, _ in klassen}
+    s = {k for b, k in klassen if b == "sensor"}
+    text = name + " " + " ".join(e["name"] for e in ent[:60])
+    sagt = lambda a, t=name: bool(NAMEN[a].search(t))  # noqa: E731
+    if "mobile_app" == integration:
+        return "handy"
+    if "wind_speed" in s or ("temperature" in s and s & {"precipitation", "precipitation_intensity"}):
+        return "wetterstation"
+    if s & {"precipitation", "precipitation_intensity"} or (("binary_sensor", "moisture") in klassen and sagt("regenmelder", text)):
+        return "regenmelder"
+    if s & {"power", "energy"}:
+        for a in ("wallbox", "speicher", "zaehler", "solar"):
+            if sagt(a) and (a != "speicher" or "battery" in s):
+                return a
+        z = ordne("zaehler", ent)
+        if "bezug" in z and "einspeisung" in z:
+            return "zaehler"
+    if klassen & {("cover", x) for x in ("garage", "gate", "door")}:
+        return "tor"
+    for b, a in (("climate", "heizung"), ("cover", "beschattung"), ("vacuum", "sauger"), ("media_player", "musik")):
+        if b in bereiche:
+            return a
+    if klassen & {("binary_sensor", x) for x in ("window", "door", "opening", "garage_door")}:
+        return "fenster"
+    if "switch" in bereiche and "power" in s:
+        return "steckdose"
+    for b, a in (("light", "licht"), ("fan", "luft")):
+        if b in bereiche:
+            return a
+    if ("binary_sensor", "moisture") in klassen:
+        return "wasser"
+    if "temperature" in s:
+        return "raumklima"
+    return "strom" if s & {"power", "energy"} else "sonst"
+
+
+def hinweis(e: dict) -> str:
+    """Werte, die so nicht stimmen können. Der Server schlägt sie nicht vor."""
+    v, ein = wert(e)
+    if e["bereich"] != "sensor" or not isinstance(v, float):
+        return ""
+    if PERIODE.search(e["name"]) and VERBRAUCH.search(e["name"]) and ein == "W":
+        return "Die Einheit Watt passt nicht zu einem Tageswert"
+    if VERBRAUCH.search(e["name"]) and ein == "kWh" and v < 0:
+        return "Ein Verbrauch kann nicht negativ sein"
+    return ""
+
+
+def kurz(art: str, zu: dict[str, str], ent: dict[str, dict]) -> str:
+    """Eine Zeile zum Wiedererkennen: „gerade 419 W“."""
+    for n in ("leistung", "ladung", "temp", "regenrate", "regensumme", "boeen", "wind"):
+        if n in zu and zu[n] in ent:
+            v, ein = wert(ent[zu[n]])
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                return f"gerade {schreib(v, ein)}"
+    if zu.get("nass") in ent and (v := wert(ent[zu["nass"]])[0]) is not None:
+        return "gerade nass" if v else "gerade trocken"
+    return ""
+
+
+def schreib(v: float, ein: str) -> str:
+    stellen = 0 if ein in ("W", "km/h", "%", "hPa", "°") or abs(v) >= 1000 else 1
+    return f"{v:,.{stellen}f} {ein}".replace(",", "\u202f").replace(".", ",").replace("\u202f", ".").replace("-", "−").strip()
+
+
+def passt(art: str) -> list[str]:
+    return ARTEN[art]["module"]

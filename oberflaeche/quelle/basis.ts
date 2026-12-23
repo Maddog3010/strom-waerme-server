@@ -14,10 +14,12 @@ export abstract class Seite extends LitElement {
   createRenderRoot() { return this; }
   connectedCallback() { super.connectedCallback(); addEventListener("sw-neu", this.horch); this.lade(); }
   disconnectedCallback() { super.disconnectedCallback(); removeEventListener("sw-neu", this.horch); }
+  willUpdate(c: Map<PropertyKey, unknown>) { if (c.has("teil") && this.d) this.lade(); }
   get wer(): Wer { return this.stand.wer!; }
   get admin() { return this.wer?.rolle === "admin"; }
   async hole(): Promise<any> { return {}; }
-  async lade() { try { this.d = await this.hole(); this.fehler = ""; } catch (e) { this.fehler = (e as Error).message; } }
+  private ladefehler = false;        // ein Nachladen im Hintergrund löscht nie die Meldung einer Aktion
+  async lade() { try { this.d = await this.hole(); if (this.ladefehler) this.fehler = ""; this.ladefehler = false; } catch (e) { this.fehler = (e as Error).message; this.ladefehler = true; } }
   /** Eine Aktion ausführen, dabei Knöpfe sperren. */
   async tue(f: () => Promise<unknown>, text = "") {
     if (this.tut) return false;

@@ -2,7 +2,7 @@
 
 Strom & Wärme als eigenes Programm auf dem eigenen Server. Home Assistant ist dabei ein Gerät von vielen.
 
-**Stand 0.1.0:** das Gerüst mit Anmeldung, Update-Center, Sicherungen, Fehler-Check und anonymen Tickets. Geräte und Wetter folgen.
+**Stand 0.1.1:** Anmeldung, Update-Center, Sicherungen, Fehler-Check und anonyme Tickets. Dazu Home Assistant, DWD und NINA als Quellen und das Modul Wetter mit dem Wetter jetzt und amtlichen Meldungen.
 
 ## Installieren
 
@@ -25,6 +25,9 @@ Der Server ist für das Heimnetz gedacht und spricht kein HTTPS. Öffne keinen P
 - **Tickets:** nur nach deinem Tipp, mit einer Zufallsnummer statt eines Namens.
 - **Version und Abstürze:** nur, wenn du es einschaltest.
 
+- **Wetter:** Abrufe beim Deutschen Wetterdienst und bei NINA, erst wenn du sie verbindest. Dabei steht dein Ort oder dein Landkreis in der Abfrage.
+- **Home Assistant:** wird nur im eigenen Netz gelesen. Der Server schaltet und ändert dort nichts.
+
 ## Entwickeln
 
 ```
@@ -35,5 +38,7 @@ cd oberflaeche && npm ci && npm run bau && cd ..
 ```
 
 Aufbau: `swserver/` Programm, `starter/` Wächter und Updates, `oberflaeche/` Webseite, `install/` Installation, `werkzeuge/` Paketbau. Veröffentlichen: [docs/VEROEFFENTLICHEN.md](docs/VEROEFFENTLICHEN.md).
+
+Woher Ortsliste und Stationen kommen, steht in [swserver/daten/HERKUNFT.md](swserver/daten/HERKUNFT.md).
 
 Lizenz: MIT. Schrift: Roboto (siehe `oberflaeche/fest/roboto-lizenz.txt`).

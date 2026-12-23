@@ -36,6 +36,8 @@ jobs:
       - run: npm ci --ignore-scripts && node node_modules/esbuild/install.js && npm run bau
         working-directory: oberflaeche
       - run: pip install -r requirements.txt
+      - name: DWD und NINA wirklich abfragen
+        run: python -m werkzeuge.livetest
       - run: echo "V=$(cat VERSION)" >> "$GITHUB_ENV"
       - name: Paket bauen
         run: python -m werkzeuge.paket bau

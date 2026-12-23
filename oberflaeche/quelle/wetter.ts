@@ -1,0 +1,105 @@
+// Modul Wetter: das Wetter jetzt, amtliche Meldungen und die Plätze des Moduls.
+import { Seite, html, nothing, glas, linie, chip, weg, geh, ruf, sag } from "./basis.js";
+import { wann } from "./kern.js";
+import { stand, zuHa } from "./verbindungen.js";
+import type { Symbol } from "./symbole.js";
+const GRUEN = "#34d399", BLAU = "#38bdf8", GELB = "#fbbf24", ORANGE = "#fb923c", ROT = "#f87171", GRAU = "#94a3b8";
+const FARBE: Record<string, string> = { sonne: GELB, sonnewolke: GELB, mond: "#a5b4fc", wolke: GRAU, regen: BLAU, schnee: "#7dd3fc", nebel: GRAU, blitz: "#c084fc" };
+const STUFE: [string, string][] = [["", GRAU], ["Hinweis", GELB], ["Warnung", ORANGE], ["Unwetter", ROT], ["Extrem", "#c026d3"]];
+const z = (v: number, n = 0) => v.toLocaleString("de", { maximumFractionDigits: n, minimumFractionDigits: n }).replace("-", "−");
+const RICHTUNG = ["Nord", "Nordost", "Ost", "Südost", "Süd", "Südwest", "West", "Nordwest"];
+
+/** Kopfkarte mit dem Wetter jetzt, auch für die Seite „Heute“. */
+export function kopf(l: any) {
+  const w = l.werte, t = w.temp;
+  return html`<section class="k held"><div class="w1"><div class="r"><div class="w1"><p class="m">${l.ort}</p><p class="gross">${t ? `${z(t.wert, 1)} °C` : l.laedt ? "Lädt …" : "–"}</p>
+    <p>${l.text}${l.text && w.boeen ? ", " : ""}${w.boeen ? `Böen ${z(w.boeen.wert)} km/h` : ""}</p></div>${glas(l.bild as Symbol, FARBE[l.bild] ?? BLAU, 72)}</div></div></section>`;
+}
+const zeitraum = (m: any) => { const j = Date.now() / 1000, u = (s: number) => new Date(s * 1000).toLocaleString("de", { weekday: "short", hour: "2-digit", minute: "2-digit" }); return m.ab > j ? `ab ${u(m.ab)}${m.bis ? ` bis ${u(m.bis)}` : ""}` : m.bis ? `bis ${u(m.bis)}` : `seit ${u(m.ab)}`; };
+
+/** Amtliche Meldungen. Fehlt der Abruf, steht das hier und nie „keine Warnung“. */
+export function meldungen(l: any, knapp = false) {
+  const alt = l.quellen.filter((q: any) => !q.frisch), liste = knapp ? l.meldungen.filter((m: any) => m.hier !== false).slice(0, 2) : l.meldungen;
+  const mehr = l.meldungen.length - liste.length;
+  if (knapp && !liste.length && !alt.length) return nothing;
+  return html`<section class="k"><h2>Amtliche Meldungen</h2>
+    ${alt.map((q: any) => html`<div class="z">${glas("uhr", q.fehler ? ORANGE : GRAU, 38)}<div class="w1"><b>${q.fehler ? `${q.name} antwortet nicht` : `${q.name} wird abgefragt`}</b><span class="mm">${q.zeit ? `Stand ${wann(q.zeit)}. Neuere Warnungen können fehlen.` : q.fehler ? "Ob eine Warnung gilt, ist gerade unbekannt." : "einen Moment"}</span></div></div>`)}
+    ${liste.map((m: any) => html`<details class="z meldung"><summary>${glas("schild", STUFE[m.stufe][1], 38)}<div class="w1"><b>${m.titel}</b><span class="mm">${m.von === "DWD" ? STUFE[m.stufe][0] : ["", "Hinweis", "Warnung", "Gefahr", "Extreme Gefahr"][m.stufe]} · ${m.von} · ${zeitraum(m)}${m.hier === false ? " · im Landkreis, nicht bei dir" : ""}</span></div></summary>
+      <div class="lang">${m.text || "Einzelheiten fehlen gerade."}${m.rat ? html`<p style="margin-top:8px"><b>Was tun?</b> ${m.rat}</p>` : nothing}</div></details>`)}
+    ${!liste.length && !alt.length ? html`<div class="z">${glas("ok", GRUEN, 38)}<div class="w1"><b>Keine Warnung</b><span class="mm">${l.quellen.map((q: any) => q.name).join(" und ")}, geprüft ${wann(Math.min(...l.quellen.map((q: any) => q.zeit)))}</span></div></div>` : nothing}
+    ${knapp && mehr > 0 ? html`<button class="b voll" style="margin-top:8px" @click=${weg("wetter")}>${mehr} weitere</button>` : nothing}</section>`;
+}
+
+const WERTE: [string, string, Symbol, string, (v: any) => string][] = [["temp", "Temperatur", "thermo", ORANGE, (v) => `${z(v, 1)} °C`], ["wind", "Wind", "wind", BLAU, (v) => `${z(v)} km/h`], ["boeen", "Böen", "wind", "#60a5fa", (v) => `${z(v)} km/h`], ["richtung", "Wind aus", "link", GRAU, (v) => RICHTUNG[Math.round(v / 45) % 8]],
+  ["feuchte", "Luftfeuchte", "tropfen", "#2dd4bf", (v) => `${z(v)} %`], ["nass", "Regen vor Ort", "regen", BLAU, (v) => v ? "ja" : "nein"], ["regenrate", "Regen jetzt", "regen", BLAU, (v) => `${z(v, 1)} mm/h`], ["regensumme", "Regen heute", "tropfen", BLAU, (v) => `${z(v, 1)} mm`], ["regen", "Regen letzte Stunde", "regen", BLAU, (v) => `${z(v, 1)} mm`], ["druck", "Luftdruck", "kreis", "#a78bfa", (v) => `${z(v)} hPa`]];
+
+let merk = -1;      // bleibt beim Umweg über Home Assistant erhalten
+class Wetter extends Seite {
+  static properties = { ...Seite.properties, stelle: { state: true } };
+  declare stelle: number;
+  hoert = ["verbindungen", "werte"];
+  constructor() { super(); this.stelle = merk; }
+  async hole() { return ruf("module/wetter"); }
+  inhalt() {
+    const [was, p] = this.teil.split("/"), d = this.d;
+    if (was === "platz") return html`<sw-platz .platz=${d.plaetze.find((x: any) => x.id === p)} .fertig=${() => geh("wetter/plaetze")}></sw-platz>`;
+    if (was === "alle") return html`<sw-auswahl .fuer=${p}></sw-auswahl>`;
+    if (was === "plaetze") return this.plaetze();
+    if (!this.admin && !d.lage.bereit) return html`<section class="k schmal"><h3>Noch nicht eingerichtet</h3><p class="m">Ein Admin muss zuerst den Ort wählen.</p></section>`;
+    if (!d.lage.bereit || (!d.gefuehrt && this.admin)) return this.fuehrung();
+    const l = d.lage, n = l.naechste;
+    return html`<div class="g2 breit"><div class="stapel">${kopf(l)}${meldungen(l)}</div><div class="stapel">
+      <section class="k"><h2>Jetzt</h2>${WERTE.filter(([w]) => l.werte[w] && !(w === "regen" && (l.werte.regenrate || l.werte.regensumme))).map(([w, t, i, f, s]) => { const x = l.werte[w]; return html`<div class="z">${glas(i, f, 34)}<div class="w1"><b>${t}</b><span class="mm">${x.von}${x.art === "messung" ? `, ${wann(x.zeit)}` : ""}</span></div><b class="wert">${s(x.wert)}</b></div>`; })}</section>
+      ${n ? html`<section class="k"><h2>Nächste 12 Stunden</h2><p>${z(n.min)} bis ${z(n.max)} °C, ${n.regen ? `${z(n.regen, 1)} mm Regen` : "trocken"}, Böen bis ${z(n.boeen)} km/h</p></section>` : nothing}
+      ${this.admin ? html`<button class="b voll" @click=${weg("wetter/plaetze")}>${linie("zahn")}Einrichten</button>` : nothing}
+      <p class="mm mitte">Quelle: Deutscher Wetterdienst${l.quellen.length > 1 ? " und BBK (NINA)" : ""}${l.station ? `. Messwerte von ${l.station.name}, ${z(l.station.km)} km entfernt` : ""}</p></div></div>`;
+  }
+  // ---- Beim ersten Mal: ein Platz nach dem anderen
+  private fuehrung() {
+    const p = this.d.plaetze;
+    // Die Stelle steht fest, bis jemand weitergeht. Sonst springt die Führung, sobald ein Platz im Hintergrund belegt wird.
+    if (merk < 0) merk = Math.max(0, p.findIndex((x: any) => !x.inhalt));
+    const i = this.stelle >= 0 ? this.stelle : merk, platz = p[i];
+    const weiter = async () => { if (i + 1 < p.length) { merk = this.stelle = i + 1; scrollTo(0, 0); } else { await ruf("module/wetter/gefuehrt", {}); await this.lade(); merk = this.stelle = -1; } };
+    return html`<div class="schmal stapel"><sw-platz .platz=${platz} .gross=${true} .fertig=${weiter}></sw-platz>
+      <div class="r sp um">${platz.pflicht && !platz.inhalt ? html`<span class="mm">Das braucht das Modul, um zu arbeiten.</span>` : html`<button class="b" @click=${weiter}>${platz.inhalt ? "Weiter" : "Überspringen"}</button>`}
+        <div class="pkt" style="margin:0" role="img" aria-label="Platz ${i + 1} von ${p.length}">${p.map((_: any, n: number) => html`<i class=${n === i ? "an" : ""}></i>`)}</div></div></div>`;
+  }
+  private plaetze() {
+    return html`<div class="schmal stapel">${this.d.plaetze.map((p: any) => { const x = p.inhalt; return html`<a class="k karte ${x ? "" : "frei"}" href="/wetter/platz/${p.id}" @click=${weg("wetter/platz/" + p.id)}>${glas(BILD[p.id], x ? BLAU : GRAU, 46)}
+        <div class="w1"><span class="mm">${p.titel}${p.pflicht ? "" : ", freiwillig"}</span><b>${x ? x.name : "frei"}</b></div>${x ? platzStand(x) : linie("plus", 24)}</a>`; })}
+      <section class="k"><div class="z erst">${linie("uhr")}<span class="mm w1">Handy und Wandtablet kommen dazu, sobald der Server Meldungen schickt.</span></div></section></div>`;
+  }
+}
+const BILD: Record<string, Symbol> = { vorhersage: "wolke", schutz: "schild", station: "wind", regen: "tropfen" };
+const platzStand = (x: any) => x.art === "dienst" ? stand(x.stand) : x.stand === "ok" ? chip(x.haupt || "verbunden") : chip({ fehlt: "gibt es nicht mehr", getrennt: "getrennt", leer: "Sensor fehlt" }[x.stand as string] ?? "kein Wert", "var(--s2)");
+
+// ---------------------------------------------------------------- Einen Platz füllen
+class Platz extends Seite {
+  static properties = { ...Seite.properties, platz: { attribute: false }, fertig: { attribute: false }, gross: { attribute: false } };
+  declare platz: any; declare fertig: () => void; declare gross: boolean;
+  hoert = ["verbindungen"];
+  async hole(): Promise<any> {
+    const i = this.platz.id, r = { ...(await ruf("module/wetter/plaetze/" + i)), ort: (await ruf("verbindungen")).ort };
+    return i === this.platz.id ? r : this.hole();       // inzwischen ist ein anderer Platz dran
+  }
+  willUpdate(c: Map<PropertyKey, unknown>) { const alt = c.get("platz") as any; if (alt && alt.id !== this.platz.id) { this.d = null; this.lade(); } }
+  private setze = (d: object, text: string) => this.tue(async () => { const r = await ruf("module/wetter/plaetze/" + this.platz.id, d, "PUT"); if (r.geraet) await this.lade(); }, text).then((ok) => ok && this.fertig());
+  private dienst = (art: string, ort = "", id = this.platz.id) => this.tue(async () => { await ruf("verbindungen/" + art, { ort }); await ruf("module/wetter/plaetze/" + id, { dienst: art }, "PUT"); }, "Verbunden").then((ok) => ok && this.fertig());
+  inhalt() {
+    const p = this.d.platz, x = p.inhalt, v = this.d.vorschlaege, admin = !this.tut;
+    return html`<div class="schmal stapel"><div style="padding:0 6px">${this.gross ? html`<h3>${p.frage}</h3>` : html`<h3>${p.titel}</h3>`}<p class="m">${TEXT[p.id]}</p></div>
+      ${x ? html`<section class="k"><h2>Hier ist gerade</h2><div class="z erst">${glas((x.bild ?? BILD[p.id]) as Symbol, BLAU, 40)}<div class="w1"><b>${x.name}</b></div>${platzStand(x)}</div>
+        <div class="r um" style="margin-top:8px">${x.art === "geraet" ? html`<button class="b" @click=${weg("geraet/" + x.id)}>Sensoren ansehen</button>` : html`<button class="b" @click=${weg("verbindungen/ort")}>Ort ändern</button>`}
+        ${p.pflicht ? nothing : html`<button class="b rot" ?disabled=${!admin} @click=${() => this.tue(() => ruf("module/wetter/plaetze/" + p.id, {}, "PUT").then(() => this.lade()), "Der Platz ist frei")}>Platz leeren</button>`}</div></section>` : nothing}
+      ${p.dienste.length && !x ? (p.id === "vorhersage" && !this.d.ort ? html`<section class="k"><h2>Wo wohnst du?</h2><sw-ort .gewaehlt=${(o: any) => this.dienst("dwd", o.id)}></sw-ort></section>`
+        : html`<section class="k"><div class="z erst">${glas(BILD[p.id], BLAU, 42)}<div class="w1"><b>${p.id === "schutz" ? "NINA" : "DWD"}</b><span class="mm">für ${this.d.ort?.name ?? "deinen Ort"}</span></div>${this.d.ort ? html`<button class="b h" ?disabled=${!admin} @click=${() => this.dienst(p.dienste[0])}>Verbinden</button>` : nothing}</div>${this.d.ort ? nothing : html`<sw-ort .gewaehlt=${(o: any) => this.dienst(p.dienste[0], o.id)}></sw-ort>`}</section>`) : nothing}
+      ${p.dienste.length ? nothing : !this.d.ha ? html`<section class="k"><div class="r">${glas("haus", "#2dd4bf", 46)}<div class="w1"><b>Aus Home Assistant</b><span class="mm">Einmal verbinden, dann alle Geräte nutzen</span></div></div><button class="b h voll" style="margin-top:12px" @click=${() => zuHa(this.gross ? "wetter" : "wetter/platz/" + p.id)}>Home Assistant verbinden</button></section>`
+        : html`<section class="k"><h2>Aus Home Assistant, passt</h2>${this.d.ha.art === "gestoert" ? html`<p class="fehler">${this.d.ha.text}</p>` : v.length ? v.filter((g: any) => !(x && x.id === g.id)).slice(0, 8).map((g: any) => html`<div class="z">${glas(g.bild, BLAU, 40)}<div class="w1"><b>${g.name}</b><span class="mm">${g.text}${g.kurz ? `, gerade ${g.kurz}` : ""}</span></div><button class="b h" aria-label="${g.name} nehmen" ?disabled=${!admin} @click=${() => this.setze(g.id ? { geraet: g.id } : { fremd: g.fremd }, `${g.name} liefert jetzt Werte`)}>Nehmen</button></div>`) : html`<p class="m">${this.d.ha.art === "verbindet" ? "Die Geräte werden geladen …" : "Hier ist nichts dabei, was sicher passt."}</p>`}
+          <button class="b voll" style="margin-top:10px" @click=${weg("wetter/alle/" + p.id)}>Anderes Gerät wählen</button></section>`}
+      ${!p.dienste.length ? html`<p class="mm mitte">Eigene Wetterstationen direkt, ohne Home Assistant, folgen später.</p>` : nothing}</div>`;
+  }
+}
+const TEXT: Record<string, string> = { vorhersage: "Der DWD liefert Vorhersage, Messwerte und amtliche Warnungen. Kostenlos und ohne Konto.", schutz: "NINA meldet Gefahrstoffe, Trinkwasser, Hochwasser und mehr. Kostenlos und ohne Konto.", station: "Eigene Werte gehen immer vor. Ohne sie gilt die nächste Station des DWD.", regen: "Weiß als Erster, dass es bei dir regnet. Ohne ihn gilt der DWD." };
+customElements.define("sw-wetter", Wetter); customElements.define("sw-platz", Platz);
+export { sag };

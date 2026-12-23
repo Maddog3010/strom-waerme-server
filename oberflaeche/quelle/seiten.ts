@@ -1,16 +1,18 @@
 import { Seite, html, nothing, glas, linie, zeile, chip, weg, schalter, auswahl, frage, geh, ruf, sag } from "./basis.js";
 import { geraet, wann, dauer, mb, warte, trenne, OBERFLAECHE } from "./kern.js";
 import type { Symbol } from "./symbole.js";
+import { kopf, meldungen } from "./wetter.js";
 const GRUEN = "#34d399", TUERKIS = "#2dd4bf", ORANGE = "#fb923c", BLAU = "#60a5fa", LILA = "#c084fc", GELB = "#fbbf24", ROT = "#f87171";
 
 // ---------------------------------------------------------------- Heute
 class Heute extends Seite {
-  hoert = ["updates", "sicherungen", "tickets"];
-  async hole() { return { ...(await ruf("uebersicht")), u: this.wer.rolle === "tablet" ? null : await ruf("updates") }; }
+  hoert = ["updates", "sicherungen", "tickets", "verbindungen", "werte"];
+  async hole() { return { ...(await ruf("uebersicht")), w: await ruf("module/wetter"), u: this.wer.rolle === "tablet" ? null : await ruf("updates") }; }
   inhalt() {
     const { u } = this.d, neu = u?.neu && !u.neu.uebersprungen ? u.neu : null, e = u?.ergebnis, zeig = e && e.zeit > u.gesehen && this.admin && (e.zurueck || !e.ok);
     return html`<div class="g2 breit"><div class="stapel">
-      <section class="k held"><div><h3>Noch kein Gerät</h3><p class="m">Mit dem nächsten Schritt kommt Home Assistant dazu, danach das Wetter.</p></div></section>
+      ${this.d.w.lage.bereit ? html`<a class="blank" href="/wetter" @click=${weg("wetter")}>${kopf(this.d.w.lage)}</a>${meldungen(this.d.w.lage, true)}`
+        : html`<section class="k held"><div><h3>${this.admin ? "Fang mit dem Wetter an" : "Noch nichts eingerichtet"}</h3><p class="m">${this.admin ? "Du brauchst nur deinen Ort. Dauert eine Minute." : "Ein Admin muss zuerst das Wetter einrichten."}</p>${this.admin ? html`<button class="b h" style="margin-top:12px" @click=${weg("wetter")}>Wetter einrichten</button>` : nothing}</div></section>`}
       ${zeig ? html`<section class="k"><div class="r">${glas("zurueck", ORANGE, 46)}<div class="w1"><b>${e.zurueck && !e.ok ? `Zurück auf ${e.zurueck}` : e.ok ? `Wieder auf ${e.version}` : "Update nicht möglich"}</b><span class="mm">${e.grund ?? "Der Stand von vor dem Update ist wieder da."}</span></div></div>
         <div class="r um" style="margin-top:12px"><button class="b h" @click=${() => this.tue(() => ruf("updates/gesehen", {}).then(() => this.lade()))}>Verstanden</button>${e.ok ? nothing : html`<button class="b" @click=${weg("check/server.update")}>Fehler-Check</button>`}</div></section>` : nothing}
       ${neu ? html`<a class="k karte" href="/updates" @click=${weg("updates")}>${glas("runter", TUERKIS, 46)}<div class="w1"><b>${neu.version} ist da</b><span class="mm">${neu.hinweis || "geladen und geprüft"}</span></div></a>` : nothing}
@@ -23,12 +25,6 @@ class Heute extends Seite {
   }
 }
 
-// ---------------------------------------------------------------- Noch leere Seiten
-const bald = (i: Symbol, f: string, t: string, u: string, was: string[]) => html`<section class="k schmal"><div class="r">${glas(i, f, 54)}<div><h3>${t}</h3><p class="m">${u}</p></div></div>
-  <ul style="margin-top:12px">${was.map((w) => html`<li class="z">${linie("uhr")}<span>${w}</span></li>`)}</ul></section>`;
-class Wetter extends Seite { inhalt() { return bald("wind", "#38bdf8", "Noch kein Gerät", "Das Wetter braucht mindestens den DWD.", ["Amtliche Warnungen und Vorhersage vom DWD", "Meldungen von NINA", "Eigene Werte von Wetterstation und Regenmelder"]); } }
-class Geraete extends Seite { inhalt() { return bald("stecker", ORANGE, "Kommt mit dem nächsten Schritt", "Hier bindest du alles ein, was der Server nutzen soll.", ["Home Assistant", "Wetterstation und Regenmelder", "Jede beliebige Entität"]); } }
-
 // ---------------------------------------------------------------- Einstellen
 class Einstellen extends Seite {
   hoert = ["updates", "sicherungen", "tickets", "einstellungen"];
@@ -37,6 +33,7 @@ class Einstellen extends Seite {
   inhalt() {
     const g = (k: "design" | "glas" | "bewegung") => (v: string) => { geraet.setze(k, v); this.requestUpdate(); }, s = this.stand;
     return html`<div class="stapel">${this.wer.rolle === "tablet" ? nothing : html`<div class="g3">
+      ${this.karte("verbindungen", "link", GELB, "Verbindungen", "Home Assistant, DWD, NINA")}
       ${this.karte("updates", "runter", TUERKIS, "Update-Center", s.version, s.update ? chip("neu", BLAU) : nothing)}
       ${this.karte("check", "lupe", ORANGE, "Fehler-Check", "prüft und erklärt")}
       ${this.karte("tickets", "brief", BLAU, "Meine Tickets", "anonym fragen und melden", s.antworten ? chip(s.antworten, BLAU) : nothing)}
@@ -160,7 +157,7 @@ class Sicherungen extends Seite {
 }
 
 // ---------------------------------------------------------------- Protokoll
-const PART: Record<string, [Symbol, string]> = { anmeldung: ["person", LILA], einstellung: ["zahn", TUERKIS], update: ["runter", TUERKIS], sicherung: ["schloss", GRUEN], benutzer: ["person", LILA], ticket: ["brief", BLAU], start: ["hoch", "#94a3b8"] };
+const PART: Record<string, [Symbol, string]> = { anmeldung: ["person", LILA], einstellung: ["zahn", TUERKIS], update: ["runter", TUERKIS], sicherung: ["schloss", GRUEN], benutzer: ["person", LILA], ticket: ["brief", BLAU], start: ["hoch", "#94a3b8"], verbindung: ["link", GELB], geraet: ["stecker", ORANGE] };
 class Protokoll extends Seite {
   hoert = ["einstellungen", "updates", "sicherungen"];
   async hole() { return ruf("protokoll"); }
@@ -170,5 +167,5 @@ class Protokoll extends Seite {
       ${l.length && l.length % 50 === 0 ? html`<button class="b voll" style="margin-top:10px" @click=${() => this.tue(async () => { const m = (await ruf("protokoll?vor=" + l.at(-1).id)).eintraege; if (m.length) this.d = { eintraege: [...l, ...m] }; else sag("Das war alles"); })}>Ältere zeigen</button>` : nothing}</section>`;
   }
 }
-for (const [n, k] of Object.entries({ heute: Heute, wetter: Wetter, geraete: Geraete, einstellen: Einstellen, updates: Updates, benutzer: Benutzer, sicherungen: Sicherungen, protokoll: Protokoll })) customElements.define("sw-" + n, k);
+for (const [n, k] of Object.entries({ heute: Heute, einstellen: Einstellen, updates: Updates, benutzer: Benutzer, sicherungen: Sicherungen, protokoll: Protokoll })) customElements.define("sw-" + n, k);
 export { OBERFLAECHE };

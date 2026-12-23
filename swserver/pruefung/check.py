@@ -13,6 +13,7 @@ import secrets
 import shutil
 import time
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 import aiohttp
 
@@ -22,7 +23,7 @@ from starter.sicherung import pruefe_datei
 
 FORM = 1
 MAX_ZEICHEN = 40_000
-GRUPPEN = {"anzeige": "Anzeige und Bedienung", "server": "Server und Updates"}
+GRUPPEN = {"anzeige": "Anzeige und Bedienung", "geraete": "Geräte und Dienste", "server": "Server und Updates"}
 
 
 @dataclass
@@ -87,6 +88,10 @@ def dauer(s: float) -> str:
     return "weniger als einer Minute"
 
 
+def anzahl(n: int, eins: str, mehr: str) -> str:
+    return f"{n or 'keine'} {eins if n == 1 else mehr}"
+
+
 # ---------------------------------------------------------------- Anzeige und Bedienung
 @punkt("anzeige.laedt", "Seite lädt nicht", "Antwortzeit, Fehler im Browser", "seite")
 async def _(k, m):
@@ -141,6 +146,74 @@ async def _(k, m):
     g = Glied("Karten", "dicht" if m.get("glas") == "dicht" else "durchsichtig", m.get("glas") == "dicht", "einstellung", "Dichte Karten sind besser zu lesen, weil kein Bild durchscheint.", {"titel": "Dichte Karten einschalten", "geraet": {"glas": "dicht"}})
     return [Glied("Schrift", f"Größe {s:.0f}", s >= 14, "einstellung", "Im Browser ist eine kleine Schrift eingestellt."), g,
             Glied("Anzeige", "Das sieht nur dein Auge. Häng bitte ein Bildschirmfoto an ein Ticket.", None)]
+
+
+# ---------------------------------------------------------------- Geräte und Dienste. Namen von Geräten und Orten stehen hier nie.
+ZU_VERB, ZU_WETTER = {"titel": "Zu den Verbindungen", "ziel": "verbindungen"}, {"titel": "Zum Wetter", "ziel": "wetter/plaetze"}
+
+
+def _ha(k) -> list[Glied]:
+    h = k.verb.ha
+    if not h:
+        return [Glied("Einrichtung", "Home Assistant ist nicht verbunden", False, "einstellung", "Verbinde Home Assistant mit Adresse und Zugriffsschlüssel.", {"titel": "Home Assistant verbinden", "ziel": "verbindungen/ha"})]
+    s = h.stand()
+    return [Glied("Einrichtung", "Adresse und Schlüssel sind hinterlegt"),
+            Glied("Verbindung", s["text"] or ("steht" if s["art"] == "ok" else "wird gerade aufgebaut"), None if s["art"] == "verbindet" else s["art"] == "ok", "einstellung" if h.endgueltig else "geraet", s["text"], {"titel": "Verbindung ansehen", "ziel": "verbindungen/ha"})]
+
+
+@punkt("geraete.ha", "Home Assistant ist nicht verbunden", "Adresse, Schlüssel, Geräteliste")
+async def _(k, m):
+    r, h = _ha(k), k.verb.ha
+    return r if not h else [*r, Glied("Geräteliste", f"{len(h.geraete)} Geräte geladen" if h.geladen else "noch nicht geladen", bool(h.geladen) or None), Glied("Version", h.version or "unbekannt", True)]
+
+
+@punkt("geraete.wert", "Ein Gerät zeigt keinen Wert", "Verbindung, Sensoren, Zuordnung")
+async def _(k, m):
+    g = [k.verb.zeige(x) for x in k.verb.gewaehlt()]
+    if not g:
+        return [Glied("Geräte", "Es ist noch keines ausgewählt.", False, "einstellung", "Wähle zuerst in Home Assistant aus, was der Server nutzen soll.", ZU_VERB)]
+    n = lambda *s: sum(x["stand"] in s for x in g)  # noqa: E731
+    return [*_ha(k), Glied("Vorhanden", f"{n('fehlt')} von {len(g)} gibt es in Home Assistant nicht mehr" if n("fehlt") else f"alle {len(g)} gefunden", not n("fehlt"), "einstellung", "Ein Gerät wurde in Home Assistant entfernt. Wähle es hier ab oder ersetze es.", ZU_VERB),
+            Glied("Zuordnung", f"bei {n('leer')} fehlt ein Sensor" if n("leer") else "vollständig", not n("leer"), "einstellung", "Bei einem Gerät ist noch kein Sensor zugeordnet.", ZU_VERB),
+            Glied("Messwerte", f"{n('still')} ohne Wert" if n("still") else "kommen an", not n("still"), "geraet", "Home Assistant bekommt von einem Gerät gerade selbst keinen Wert. Prüfe dort Batterie und Funk.", ZU_VERB)]
+
+
+@punkt("geraete.fehlt", "Ein Gerät fehlt in der Auswahl", "Geräteliste, Filter")
+async def _(k, m):
+    r, h = _ha(k), k.verb.ha
+    if not h or not h.geladen:
+        return r
+    l = [g for x in h.liste() for g in x["geraete"]]
+    ohne = sum(not g["passt"] for g in l)
+    return [*r, Glied("Auswahl", f"{len(l)} Geräte und einzelne Entitäten", bool(l), "geraet", "Home Assistant hat keine Geräte gemeldet."),
+            Glied("Filter", f"{ohne} davon zeigt erst „Alle“, weil sie zu keinem Modul passen", True), Glied("Ausgeblendet", "Was in Home Assistant deaktiviert ist, erscheint hier nicht", True)]
+
+
+@punkt("geraete.wetter", "Wetter ist alt oder stimmt nicht", "Ort, Messwerte, Vorhersage")
+async def _(k, m):
+    d = k.verb.laufend.get("dwd")
+    if not d:
+        return [Glied("Einrichtung", "Der DWD ist nicht verbunden", False, "einstellung", "Auf dem Platz „Vorhersage und Warnungen“ fehlt der DWD.", ZU_WETTER)]
+    eigen = [x for x in k.module.zeige("wetter")["plaetze"] if x["inhalt"] and x["inhalt"]["art"] == "geraet"]
+    still = [x for x in eigen if x["inhalt"]["stand"] != "ok"]
+    alter = (time.time() - d.messung["zeit"]) if d.messung else 0
+    return [Glied("Ort", "ist gewählt", bool(k.verb.ort)),
+            Glied("Vorhersage", d.a_vor.fehler or ("ist geladen" if d.a_vor.gut else "wird geladen"), None if not d.a_vor.gut and not d.a_vor.fehler else d.a_vor.frisch, "geraet", f"{d.a_vor.fehler} Der Server versucht es weiter."),
+            Glied("Messwerte", d.a_mess.fehler or (f"{dauer(alter)} alt, Station {d.mess_ort['km']:.0f} km entfernt" if d.messung else "keine Station in der Nähe meldet, die Vorhersage springt ein"), not d.a_mess.fehler, "geraet", f"{d.a_mess.fehler} Der Server versucht es weiter."),
+            Glied("Eigene Geräte", f"{len(still)} ohne Wert, dafür gilt der DWD" if still else f"{len(eigen)} liefern Werte" if eigen else "keine, es gilt der DWD", not still, "geraet", "Ein eigenes Gerät liefert gerade nichts. Solange gilt der DWD.", ZU_WETTER)]
+
+
+@punkt("geraete.warnung", "Eine amtliche Warnung fehlt", "Warngebiet, letzter Abruf")
+async def _(k, m):
+    d, n = k.verb.laufend.get("dwd"), k.verb.laufend.get("nina")
+    if not d:
+        return [Glied("Einrichtung", "Der DWD ist nicht verbunden", False, "einstellung", "Auf dem Platz „Vorhersage und Warnungen“ fehlt der DWD.", ZU_WETTER)]
+    r = [Glied("Warngebiet", "ist gefunden" if d.zelle else d.a_warn.fehler or "wird gesucht", bool(d.zelle) or (False if d.a_warn.fehler else None), "geraet", d.a_warn.fehler),
+         Glied("DWD", d.a_warn.fehler or (f"abgerufen vor {dauer(time.time() - d.a_warn.gut)}, {anzahl(len(d.warnungen), 'Warnung', 'Warnungen')}" if d.a_warn.gut else "wird abgerufen"), None if not d.a_warn.gut and not d.a_warn.fehler else d.a_warn.frisch and not d.a_warn.fehler, "geraet", f"{d.a_warn.fehler} Schau solange auf dwd.de nach.")]
+    if not n:
+        return [*r, Glied("NINA", "ist nicht verbunden. Meldungen des Bevölkerungsschutzes fehlen deshalb.", False, "einstellung", "NINA ist noch nicht verbunden.", ZU_WETTER)]
+    a = n.aufgaben[0]
+    return [*r, Glied("NINA", a.fehler or (f"abgerufen vor {dauer(time.time() - a.gut)}, {anzahl(len(n.meldungen), 'Meldung', 'Meldungen')}" if a.gut else "wird abgerufen"), None if not a.gut and not a.fehler else a.frisch and not a.fehler, "geraet", f"{a.fehler} Schau solange auf warnung.bund.de nach.")]
 
 
 # ---------------------------------------------------------------- Server und Updates
@@ -249,9 +322,21 @@ IP = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:[0-9a-f]{0,4}:){3,7}[0-9a-f]{
 MAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 
 
+def _privates(k) -> list[tuple[str, str]]:
+    """Ort, Adresse von Home Assistant, Geräte und Räume. Längere Namen zuerst, damit kein Rest stehen bleibt."""
+    o, ha = k.verb.ort or {}, k.verb.ha
+    r = [(o.get(n, ""), "<Ort>") for n in ("name", "kreis", "plz")] + [(s["name"], "<Station>") for d in [k.verb.laufend.get("dwd")] if d for s in (d.mess_ort, d.vorher_ort) if s]
+    if ha:
+        r.append((urlsplit(ha.url).hostname or "", "<Adresse>"))
+    for g in k.verb.gewaehlt():
+        r += [(g["name"], "<Gerät>"), (g["raum"], "<Raum>")]
+    return sorted({x for x in r if len(x[0]) > 2}, key=lambda x: -len(x[0]))
+
+
 def verdecke(k, x):
     """Benutzernamen, Adressen und Pfade aus allem entfernen, was den Server verlassen könnte."""
     namen = [(re.compile(r"(?<!\w)" + re.escape(b["name"]) + r"(?!\w)", re.I), f"Benutzer {chr(65 + n % 26)}") for n, b in enumerate(k.benutzer.liste())]
+    namen += [(re.compile(r"(?<!\w)" + re.escape(w) + r"(?!\w)", re.I), ers) for w, ers in _privates(k)]
     def f(v):
         if isinstance(v, str):
             for r, ers in namen:
@@ -288,9 +373,10 @@ def bericht(k, r: dict, mess: dict) -> dict:
     nummer = "FC-" + "".join(secrets.choice(ALPHABET) for _ in range(4))
     while k.sp.eine("SELECT 1 x FROM bericht WHERE nummer=?", nummer):
         nummer = "FC-" + "".join(secrets.choice(ALPHABET) for _ in range(4))
-    prot = [{"zeit": p["zeit"], "art": p["art"], "text": p["text"], "weil": p["weil"]} for p in k.p.lies(0, 25) if p["art"] != "anmeldung"]
+    prot = [{"zeit": p["zeit"], "art": p["art"], "text": p["text"], "weil": "" if p["art"] in ("verbindung", "geraet") else p["weil"]} for p in k.p.lies(0, 25) if p["art"] != "anmeldung"]
     b = {"form": FORM, "nummer": nummer, "zeit": int(time.time()), "version": k.version, "laeuft": k.laeuft_auf, "punkt": r["punkt"], "titel": r["titel"], "ergebnis": r["ergebnis"],
          "kette": r["kette"], "gemessen": mess, "einstellungen": {x: v for x, v in k.e.alle().items() if x != "zeitzone"},
+         "verbindungen": [{"art": v["art"], "stand": v["stand"]["art"], "text": v["stand"]["text"]} for v in k.verb.uebersicht()["verbindungen"]], "geraete": [{"art": g["art"], "stand": g["stand"]} for g in k.verb.uebersicht()["geraete"]][:60],
          "update": {x: (k.updates.zustand().get("ergebnis") or {}).get(x) for x in ("ok", "version", "grund", "zeilen")}, "protokoll": prot}
     b = verdecke(k, b)
     while len(json.dumps(b, ensure_ascii=False)) > MAX_ZEICHEN and b["protokoll"]:      # ganze Zeilen weglassen, nie mitten im Text abschneiden

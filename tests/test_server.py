@@ -22,12 +22,12 @@ async def test_ohne_anmeldung_kommt_niemand_an_daten(c):
         p = r.resource.canonical
         if not p.startswith("/api/") or p in frei or r.method == "HEAD":
             continue
-        weg = p.replace("{i}", "1").replace("{tat}", "x")
+        weg = p.replace("{i}", "1").replace("{tat}", "x").replace("{art}", "ha").replace("{modul}", "wetter").replace("{platz}", "regen")
         for tat in (["pruefen", "installieren", "ueberspringen", "zurueck", "gesehen"] if "updates/{tat" in p else ["antworten", "schliessen"] if "tickets/{i}/{tat" in p else [""]):
             a = await c.request(r.method, re.sub(r"/x$", "/" + tat, weg) if tat else weg, json={})
             assert a.status == 401, (r.method, weg, tat, a.status)
             n += 1
-    assert n >= 28
+    assert n >= 43
 
 
 async def test_einrichten_nur_mit_code_und_nur_einmal(c):
@@ -222,7 +222,7 @@ async def test_update_datei_von_hand(an, gegen, tmp_path, schluessel):
 async def test_jeder_punkt_prueft_wirklich(an):
     k = (await an.ruf("pruefung"))["gruppen"]
     ids = [p["id"] for g in k for p in g["punkte"]]
-    assert len(ids) == 13 and set(ids) == set(check.PUNKTE)
+    assert len(ids) == 18 and set(ids) == set(check.PUNKTE)
     for i in [*ids, "alles"]:
         j = await an.ruf("pruefung", {"punkt": i, "mess": {}})
         assert j["ergebnis"]["ergebnis"] in check.ERGEBNIS and (j["ergebnis"]["kette"] or i == "alles")

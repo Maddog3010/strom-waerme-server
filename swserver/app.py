@@ -22,7 +22,12 @@ from .kern.benutzer import Abgelehnt, Benutzer
 from .kern.einstellungen import Einstellungen
 from .kern.speicher import Protokoll, Speicher
 from .kern.updates import Updates
+from .module import wetter
+from .module.plaetze import MODULE, Module
 from .pruefung import check
+from .verbindungen import orte
+from .verbindungen.dienst import Stoerung
+from .verbindungen.verwaltung import Verwaltung
 from .worker import TicketFehler, Worker
 
 WURZEL = Path(__file__).resolve().parent.parent
@@ -51,12 +56,22 @@ class Kern:
         self.updates, self.worker = Updates(self), Worker(self)
         self.hoerer: dict[web.WebSocketResponse, str] = {}
         self.dienste_fehler: list[str] = []
+        self.verb, self.module = Verwaltung(self), Module(self)
+        self._werte_uhr: asyncio.TimerHandle | None = None
 
     def melde(self, was: str) -> None:
         """Allen offenen Seiten sagen, dass sich etwas geändert hat."""
         for ws in list(self.hoerer):
             if not ws.closed:
                 asyncio.get_running_loop().create_task(self._schick(ws, was))
+
+    def melde_werte(self) -> None:
+        """Neue Messwerte. Viele kurz hintereinander ergeben nur eine Meldung alle zwei Sekunden."""
+        if not self._werte_uhr and self.hoerer:
+            def los():
+                self._werte_uhr = None
+                self.melde("werte")
+            self._werte_uhr = asyncio.get_running_loop().call_later(2, los)
 
     async def _schick(self, ws: web.WebSocketResponse, was: str) -> None:
         try:
@@ -113,7 +128,7 @@ async def schutz(req: web.Request, handler):
         req["wer"] = k.benutzer.wer(req.cookies.get(COOKIE, ""))
     try:
         a = await handler(req)
-    except (Abgelehnt, PaketFehler, TicketFehler) as err:
+    except (Abgelehnt, PaketFehler, TicketFehler, Stoerung) as err:
         a = fehler(400, str(err))
     except web.HTTPException as err:
         if not req.path.startswith("/api/"):
@@ -372,6 +387,146 @@ async def sicherung_einspielen(req):
     return gut()
 
 
+# ---------------------------------------------------------------- Verbindungen und Geräte
+@r.get("/api/verbindungen")
+@mensch
+async def verbindungen(req):
+    return gut(**req.app[K].verb.uebersicht())
+
+
+@r.get("/api/orte")
+@admin
+async def orte_suchen(req):
+    return gut(orte=await asyncio.to_thread(orte.suche, req.query.get("q", "")))
+
+
+@r.put("/api/ort")
+@admin
+async def ort_setzen(req):
+    k, d = req.app[K], await daten(req)
+    if not (o := orte.ort(text(d, "ort"))):
+        return fehler(400, "Bitte wähle einen Ort aus der Liste.")
+    await k.verb.setze_ort(o, req["wer"]["name"])
+    k.melde("verbindungen")
+    return gut()
+
+
+@r.post("/api/verbindungen/{art}")
+@admin
+async def verbinden(req):
+    k, d, art, wer = req.app[K], await daten(req), req.match_info["art"], req["wer"]["name"]
+    if art == "ha":
+        await k.verb.verbinde_ha(text(d, "adresse"), text(d, "schluessel"), wer)
+    else:
+        await k.verb.verbinde_dienst(art, text(d, "ort"), wer)
+    return gut()
+
+
+@r.delete("/api/verbindungen/{art}")
+@admin
+async def trennen(req):
+    await req.app[K].verb.trenne(req.match_info["art"], req["wer"]["name"])
+    return gut()
+
+
+@r.get("/api/ha/geraete")
+@admin
+async def ha_geraete(req):
+    ha = req.app[K].verb.ha
+    if not ha:
+        return fehler(400, "Home Assistant ist noch nicht verbunden.")
+    await ha.frisch()
+    return gut(gruppen=ha.liste())
+
+
+@r.put("/api/ha/geraete")
+@admin
+async def ha_waehlen(req):
+    k, d, wer = req.app[K], await daten(req), req["wer"]["name"]
+    dazu, weg = d.get("dazu", []), d.get("weg", [])
+    if not all(isinstance(x, list) and len(x) <= 500 and all(isinstance(y, str) for y in x) for x in (dazu, weg)):
+        raise web.HTTPBadRequest
+    da = {g["fremd"]: g["id"] for g in k.verb.gewaehlt()}
+    for f in weg:
+        if f in da:
+            k.verb.lass(da[f], wer)
+    ids = {f: k.verb.nimm(f, wer) for f in dazu}
+    k.melde("verbindungen")
+    return gut(ids=ids)
+
+
+@r.get("/api/geraete/{i}")
+@mensch
+async def geraet(req):
+    return gut(geraet=req.app[K].verb.einzeln(nummer(req)))
+
+
+@r.put("/api/geraete/{i}")
+@admin
+async def geraet_aendern(req):
+    k, d, i = req.app[K], await daten(req), nummer(req)
+    z = d.get("zuordnung", {})
+    if not isinstance(z, dict) or not all(isinstance(x, str) for x in [*z, *z.values()]):
+        raise web.HTTPBadRequest
+    k.verb.aendere(i, d, req["wer"]["name"])
+    return gut(geraet=k.verb.einzeln(i))
+
+
+@r.delete("/api/geraete/{i}")
+@admin
+async def geraet_weg(req):
+    k = req.app[K]
+    k.verb.lass(nummer(req), req["wer"]["name"])
+    k.melde("verbindungen")
+    return gut()
+
+
+# ---------------------------------------------------------------- Module
+def modul_von(req) -> str:
+    if req.match_info["modul"] not in MODULE:
+        raise web.HTTPNotFound
+    return req.match_info["modul"]
+
+
+@r.get("/api/module/{modul}")
+@darf()
+async def modul(req):
+    k, m = req.app[K], modul_von(req)
+    return gut(**k.module.zeige(m), lage=wetter.lage(k))
+
+
+@r.get("/api/module/{modul}/plaetze/{platz}")
+@admin
+async def platz(req):
+    k, m, p = req.app[K], modul_von(req), req.match_info["platz"]
+    v = k.module.vorschlaege(m, p)
+    return gut(vorschlaege=v, ha=k.verb.ha.stand() if k.verb.ha else None, platz=next(x for x in k.module.zeige(m)["plaetze"] if x["id"] == p))
+
+
+@r.put("/api/module/{modul}/plaetze/{platz}")
+@admin
+async def platz_setzen(req):
+    k, d, m, p, wer = req.app[K], await daten(req), modul_von(req), req.match_info["platz"], req["wer"]["name"]
+    fremd, i = text(d, "fremd"), d.get("geraet", 0)
+    if not isinstance(i, int) or isinstance(i, bool):
+        raise web.HTTPBadRequest
+    if fremd:
+        passend = (MODULE[m]["plaetze"].get(p) or {}).get("arten") or [""]
+        b = k.verb.ha.beschreibe(fremd) if k.verb.ha else None
+        i = k.verb.nimm(fremd, wer, "" if b and b["art"] in passend else passend[0])
+    k.module.setze(m, p, text(d, "dienst"), i, wer)
+    return gut(geraet=i, **k.module.zeige(m))
+
+
+@r.post("/api/module/{modul}/gefuehrt")
+@admin
+async def gefuehrt(req):
+    await daten(req)
+    req.app[K].sp.setze(f"modul.{modul_von(req)}.gefuehrt", True)
+    req.app[K].melde("verbindungen")
+    return gut()
+
+
 # ---------------------------------------------------------------- Fehler-Check
 @r.get("/api/pruefung")
 @mensch
@@ -511,10 +666,12 @@ def baue(kern: Kern, mit_takt: bool = True) -> web.Application:
 
     async def leben(_):
         kern.http = aiohttp.ClientSession(headers={"User-Agent": f"strom-waerme-server/{kern.version}"})
+        kern.verb.los()
         t = asyncio.create_task(takt(kern)) if mit_takt else None
         yield
         for ws in list(kern.hoerer):
             await ws.close(code=1001)
+        await kern.verb.ende()
         for x in [*laeufer, *([t] if t else [])]:
             x.cancel()
         await asyncio.gather(*laeufer, *([t] if t else []), return_exceptions=True)
