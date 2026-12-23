@@ -3,7 +3,6 @@ name: Veröffentlichen
 on:
   push: { branches: [main], paths: [VERSION] }
   workflow_dispatch:
-concurrency: { group: veroeffentlichen, cancel-in-progress: false }
 permissions: { contents: read }
 env: { ABBILD: ghcr.io/maddog3010/strom-waerme-server }
 jobs:
@@ -26,6 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: beta
+    concurrency: { group: beta, cancel-in-progress: false }      # nur hier: eine offene Stabil-Freigabe darf keine neue Beta aufhalten
     permissions: { contents: write, packages: write }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
