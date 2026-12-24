@@ -10,16 +10,19 @@ GEBAUT = {"Wetter", "Energie"}
 ZAHL = {"km/h": ("km/h", 1), "m/s": ("km/h", 3.6), "mph": ("km/h", 1.609344), "kn": ("km/h", 1.852), "ft/s": ("km/h", 1.09728),
         "W": ("W", 1), "kW": ("W", 1000), "MW": ("W", 1e6), "Wh": ("kWh", .001), "kWh": ("kWh", 1), "MWh": ("kWh", 1000),
         "°C": ("°C", 1), "°F": ("°C", None), "K": ("°C", None), "mm": ("mm", 1), "cm": ("mm", 10), "in": ("mm", 25.4), "mm/h": ("mm/h", 1), "in/h": ("mm/h", 25.4), "l/m²": ("mm", 1),
-        "hPa": ("hPa", 1), "mbar": ("hPa", 1), "Pa": ("hPa", .01), "kPa": ("hPa", 10), "inHg": ("hPa", 33.8639), "%": ("%", 1), "°": ("°", 1)}
+        "hPa": ("hPa", 1), "mbar": ("hPa", 1), "Pa": ("hPa", .01), "kPa": ("hPa", 10), "inHg": ("hPa", 33.8639), "%": ("%", 1), "°": ("°", 1),
+        "€/kWh": ("ct/kWh", 100), "EUR/kWh": ("ct/kWh", 100), "ct/kWh": ("ct/kWh", 1), "Ct/kWh": ("ct/kWh", 1), "Cent/kWh": ("ct/kWh", 1), "cent/kWh": ("ct/kWh", 1), "€/MWh": ("ct/kWh", .1), "EUR/MWh": ("ct/kWh", .1)}
+PREIS = {a for a, (b, _) in ZAHL.items() if b == "ct/kWh"}
 LEER = {"unavailable", "unknown", "none", ""}
 
 
-def r(titel: str, klassen: str, muster: str = "", nicht: str = "", bereich: str = "sensor", pflicht: bool = False) -> dict:
-    return {"titel": titel, "klassen": set(klassen.split()), "muster": re.compile(muster, re.I) if muster else None, "nicht": re.compile(nicht, re.I) if nicht else None, "bereich": set(bereich.split()), "pflicht": pflicht}
+def r(titel: str, klassen: str, muster: str = "", nicht: str = "", bereich: str = "sensor", pflicht: bool = False, einheit: set | None = None) -> dict:
+    return {"einheit": einheit, "titel": titel, "klassen": set(klassen.split()), "muster": re.compile(muster, re.I) if muster else None, "nicht": re.compile(nicht, re.I) if nicht else None, "bereich": set(bereich.split()), "pflicht": pflicht}
 
 
 INNEN = r"innen|indoor|inside|wohn|batter|akku|cpu|chip|gerät|board|taupunkt|dew|gefühlt|feels|wind ?chill"
 TEMP, FEUCHTE = r("Temperatur", "temperature", r"außen|aussen|outdoor|outside", INNEN), r("Luftfeuchte", "humidity moisture", r"außen|aussen|outdoor|outside", r"innen|indoor|inside|boden|soil|wohn")
+PREISROLLE = r("Strompreis", "", r"preis|price|tarif|kosten je|cost per", r"max|min|mittel|durchschnitt|average|avg|median|tag|heute|day|monat|month|einspeis|feed|export|vergüt|gestern|morgen|tomorrow|next|nächst|gas|netto|steuer|tax", "sensor input_number number", einheit=PREIS)
 # Reihenfolge zählt: Die erste Art, die passt, gewinnt.
 ARTEN: dict[str, dict] = {
     "wetterstation": {"titel": "Wetterstation", "bild": "wind", "module": ["Wetter", "Rollläden", "Garten"], "rollen": {
@@ -42,7 +45,9 @@ ARTEN: dict[str, dict] = {
         "leistung": r("Leistung jetzt", "power", r"wirkleistung(?!.*(phase|l[123]))|netz|grid|saldo|total|gesamt|leistung$|power$", r"blind|schein|reactive|apparent|phase|l[123]\b|tag|heute|day|solar|pv|einspeis|produ|export|durchschnitt|average|\bmax|\bmin", pflicht=True),
         "leistung_ein": r("Einspeisung jetzt", "power", r"einspeis|export|power.?production", r"blind|schein|reactive|apparent|phase|l[123]\b|max|min|average|durchschnitt"),
         "bezug": r("Bezug vom Netz", "energy", r"bezug|bezogen|import|purchas|consumed|verbrauch.*(gesamt|total)|stand verbrauch|meter consumption", r"einspeis|eingespeist|export|return|blind|react|tag|heute|day|today|monat|month|jahr|stunde|hour|kumul|accumul"),
-        "einspeisung": r("Einspeisung", "energy", r"einspeis|eingespeist|export|return|feed|produced|geliefert|meter production", r"blind|react|tag|heute|day|today|monat|month|jahr|stunde|hour|kumul|accumul")}},
+        "einspeisung": r("Einspeisung", "energy", r"einspeis|eingespeist|export|return|feed|produced|geliefert|meter production", r"blind|react|tag|heute|day|today|monat|month|jahr|stunde|hour|kumul|accumul"),
+        "preis": PREISROLLE}},
+    "strompreis": {"titel": "Strompreis", "bild": "euro", "module": ["Energie"], "rollen": {"preis": PREISROLLE}},
     "solar": {"titel": "Solaranlage", "bild": "sonne", "module": ["Energie", "Solar-Prognose"], "rollen": {
         "leistung": r("Leistung jetzt", "power", r"ac|pv|solar|leistung|power", r"blind|schein|reactive|apparent|batter"), "ertrag": r("Ertrag gesamt", "energy", r"total|gesamt", r"tag|day|heute|jahr|year|monat")}},
     "heizung": {"titel": "Heizung", "bild": "flamme", "module": ["Fenster & Heizung"], "rollen": {"klima": r("Regler", "", bereich="climate")}},
@@ -101,7 +106,7 @@ def wert(e: dict, mal: int = 1) -> tuple[object, str]:
 
 
 def _punkte(rolle: dict, e: dict) -> int:
-    if e["bereich"] not in rolle["bereich"] or (rolle["klassen"] and e.get("klasse") not in rolle["klassen"]):
+    if e["bereich"] not in rolle["bereich"] or (rolle["klassen"] and e.get("klasse") not in rolle["klassen"]) or (rolle["einheit"] and e.get("einheit") not in rolle["einheit"]):
         return 0
     n = f"{e['name']} {e['id'].split('.', 1)[-1].replace('_', ' ')}"
     p = 10 + (6 if rolle["muster"] and rolle["muster"].search(n) else 0) - (20 if rolle["nicht"] and rolle["nicht"].search(n) else 0)
@@ -113,7 +118,7 @@ def ordne(art: str, ent: list[dict]) -> dict[str, str]:
     rollen, genommen, r_ = ARTEN[art]["rollen"], set(), {}
     paare = sorted(((_punkte(ro, e), i, e["e"], n) for n, ro in rollen.items() for i, e in enumerate(ent)), key=lambda x: (-x[0], x[1]))
     for p, _, key, n in paare:
-        braucht = 14 if (art == "zaehler" and n != "leistung") or (art == "speicher" and n != "ladung") else 5
+        braucht = 14 if (art == "zaehler" and n not in ("leistung", "preis")) or (art == "speicher" and n != "ladung") else 5
         if p >= braucht and n not in r_ and key not in genommen:
             r_[n] = key
             genommen.add(key)
@@ -147,6 +152,8 @@ def erkenne(name: str, ent: list[dict], integration: str = "") -> str:
             return "zaehler"
     if klassen & {("cover", x) for x in ("garage", "gate", "door")}:
         return "tor"
+    if "preis" in ordne("strompreis", ent) and not s & {"power", "energy"}:
+        return "strompreis"
     for b, a in (("climate", "heizung"), ("cover", "beschattung"), ("vacuum", "sauger"), ("media_player", "musik")):
         if b in bereiche:
             return a
@@ -178,7 +185,7 @@ def hinweis(e: dict) -> str:
 
 def kurz(art: str, zu: dict[str, str], ent: dict[str, dict]) -> str:
     """Eine Zeile zum Wiedererkennen: „gerade 419 W“."""
-    for n in ("leistung", "ladung", "temp", "regenrate", "regensumme", "boeen", "wind"):
+    for n in ("leistung", "ladung", "temp", "regenrate", "regensumme", "boeen", "wind", "preis"):
         if n in zu and zu[n] in ent:
             v, ein = wert(ent[zu[n]])
             if isinstance(v, (int, float)) and not isinstance(v, bool):

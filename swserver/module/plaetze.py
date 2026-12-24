@@ -19,6 +19,7 @@ MODULE = {
         "solar": {"titel": "Solaranlage", "frage": "Hast du eine Solaranlage?", "dienste": ["fronius"], "arten": ["solar"]},
         "speicher": {"titel": "Speicher", "frage": "Hast du einen Batteriespeicher?", "dienste": [], "arten": ["speicher"]},
         "reserve": {"titel": "Reserve für den Zähler", "frage": "Gibt es einen zweiten Zähler?", "dienste": [], "arten": ["zaehler"]},
+        "preis": {"titel": "Strompreis", "frage": "Was kostet dein Strom?", "dienste": ["tibber"], "arten": ["strompreis", "zaehler"], "rolle": "preis"},
     }},
 }
 
@@ -50,6 +51,8 @@ class Module:
 
     def setze(self, m: str, p: str, dienst: str = "", geraet: int = 0, wer: str = "") -> None:
         y = self._platz(m, p)
+        if p == "preis":
+            self.k.energie.preise.quelle_gewechselt()
         if dienst:
             if dienst not in y["dienste"] or not (v := self.sp.eine("SELECT id FROM verbindung WHERE art=?", dienst)):
                 raise Stoerung("Dieser Dienst passt nicht auf den Platz oder ist nicht verbunden.")
@@ -58,7 +61,7 @@ class Module:
             if not y["arten"]:
                 raise Stoerung("Auf diesen Platz gehört ein Dienst.")
             self.k.verb.geraet(geraet)
-            self.k.verb.passe_an(geraet, y["arten"])
+            self.k.verb.passe_an(geraet, y["arten"], y.get("rolle", ""))
             self.sp.tu("INSERT OR REPLACE INTO platz(modul, platz, verbindung, geraet) VALUES(?,?,NULL,?)", m, p, geraet)
         else:
             self.sp.tu("DELETE FROM platz WHERE modul=? AND platz=?", m, p)
@@ -74,12 +77,19 @@ class Module:
                 inhalt = {"art": "dienst", "dienst": x["dienst"], "name": d.name if d else x["dienst"], "stand": d.stand() if d else {"art": "verbindet", "text": "", "zeit": 0}}
             elif x and x["geraet"]:
                 inhalt = {"art": "geraet", **{a: v for a, v in self.k.verb.zeige(self.k.verb.geraet(x["geraet"])).items() if a in ("id", "name", "haupt", "stand", "bild", "ohne")}}
+            elif p == "preis" and (c := self.k.energie.preise.tarif()["fest"]) is not None:
+                inhalt = {"art": "fest", "name": "Fester Preis", "haupt": arten.schreib(c, "ct"), "stand": "ok"}
+            if inhalt and p == "preis" and inhalt["art"] == "geraet":
+                c = self.k.energie.preise.aus_geraet()
+                inhalt |= {"haupt": arten.schreib(c, "ct") if c is not None else "", "bild": "euro", "stand": inhalt["stand"] if c is not None or inhalt["stand"] != "ok" else "still"}
             r.append({"id": p, "titel": y["titel"], "frage": y["frage"], "pflicht": bool(y.get("pflicht")), "dienste": y["dienste"], "geraete": bool(y["arten"]), "inhalt": inhalt})
         return {"plaetze": r, "bereit": all(x["inhalt"] for x in r if x["pflicht"]), "gefuehrt": bool(self.sp.wert(f"modul.{m}.gefuehrt"))}
 
     def vorschlaege(self, m: str, p: str) -> list[dict]:
         """Geräte, die auf den Platz passen: zuerst schon ausgewählte, dann die übrigen aus Home Assistant."""
         y, ha = self._platz(m, p), self.k.verb.ha
+        if y.get("rolle"):
+            return self._mit_rolle(y)
         r = [{"id": g["id"], "fremd": g["fremd"], "name": g["name"], "text": arten.ARTEN[g["art"]]["titel"], "bild": arten.ARTEN[g["art"]]["bild"], "kurz": self.k.verb.zeige(g)["haupt"], "rang": y["arten"].index(g["art"])}
              for g in self.k.verb.gewaehlt() if g["art"] in y["arten"] and not g["fehlt"]]
         if ha and ha.geladen:                              # früher ausgewählt, damals aber noch nicht als das erkannt
@@ -94,3 +104,15 @@ class Module:
                 r += [{"id": 0, "fremd": g["fremd"], "name": g["name"], "text": gr["name"], "bild": g["bild"], "kurz": g["kurz"].removeprefix("gerade "), "rang": y["arten"].index(g["art"])}
                       for g in gr["geraete"] if g["art"] in y["arten"] and g["fremd"] not in da and g["kurz"]]
         return sorted(r, key=lambda x: (x["rang"], not x["id"], x["name"].lower()))
+
+    def _mit_rolle(self, y: dict) -> list[dict]:
+        """Nur Geräte mit genau diesem Sensor. Ein Tibber Pulse kann Zähler sein und zugleich den Preis kennen."""
+        ha, n, r = self.k.verb.ha, y["rolle"], []
+        if not ha or not ha.geladen:
+            return r
+        da = {g["fremd"]: g["id"] for g in self.k.verb.gewaehlt()}
+        for b in ha.alles():
+            ent = {e["e"]: e for e in b["ent"]}
+            if (e := arten.ordne("strompreis", b["ent"]).get(n)) and (v := arten.wert(ent[e])[0]) is not None:
+                r.append({"id": da.get(b["fremd"], 0), "fremd": b["fremd"], "name": b["name"], "text": ha.marken.get(b["integration"], b["integration"].replace("_", " ").title()), "bild": "euro", "kurz": arten.schreib(v, "ct"), "rang": 0})
+        return sorted(r, key=lambda x: (not x["id"], x["name"].lower()))

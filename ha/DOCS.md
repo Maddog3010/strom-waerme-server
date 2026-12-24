@@ -12,6 +12,8 @@
 
 Tippe in der Leiste auf „Energie“ und wähle deinen Stromzähler. Ein Fronius mit Smart Meter lässt sich im Heimnetz suchen, alles andere nimmst du aus Home Assistant. Solaranlage, Speicher und Reserve sind freiwillig. Beim Fronius GEN24 muss am Wechselrichter unter „Kommunikation“ die Solar API eingeschaltet sein.
 
+Den Strompreis nimmst du unter „Quellen“ direkt von Tibber, aus Home Assistant oder als festen Preis. Dann rechnet die Seite auch in Euro.
+
 ## Handys
 
 Unter „Einstellen“, „Meldungen“ wählst du Handys mit der Home-Assistant-App aus. Der Server startet leise: Er schreibt erst nur auf, was er gemeldet hätte. Passt es, schaltest du ihn dort laut.

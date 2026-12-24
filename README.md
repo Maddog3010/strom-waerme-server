@@ -4,7 +4,7 @@ Strom & Wärme als eigenes Programm auf dem eigenen Server. Home Assistant ist d
 
 ![Ansicht am Wandtablet](docs/bilder/wandtablet.jpg)
 
-**Beta.** Der Server kann bisher das Wetter: Vorhersage, Regenradar, amtliche und eigene Warnungen, Meldungen aufs Handy, Erinnerungen und eine Ansicht fürs Wandtablet. Neu ist Energie: was gerade fließt und was der Tag gebracht hat. Weitere Module folgen. Die Wetterdaten gelten für Deutschland.
+**Beta.** Der Server kann bisher das Wetter: Vorhersage, Regenradar, amtliche und eigene Warnungen, Meldungen aufs Handy, Erinnerungen und eine Ansicht fürs Wandtablet. Neu ist Energie: was gerade fließt, was Tag, Woche, Monat und Jahr gebracht haben und was der Strom kostet. Weitere Module folgen. Die Wetterdaten gelten für Deutschland.
 
 ## Installieren
 
@@ -26,6 +26,7 @@ Der Server ist für das Heimnetz gedacht und spricht kein HTTPS. Öffne keinen P
 - **Version und Abstürze:** nur, wenn du es einschaltest.
 - **Wetter:** Abrufe beim Deutschen Wetterdienst und bei NINA, erst wenn du sie verbindest. Dabei steht dein Ort oder dein Landkreis in der Abfrage.
 - **Fronius:** wird nur im eigenen Netz angesprochen und nur gelesen. Nach dem Gerät sucht der Server erst, wenn du es antippst.
+- **Tibber:** Abrufe der Strompreise, erst wenn du Tibber verbindest. Der Schlüssel bleibt auf dem Server und geht nur an Tibber.
 - **Home Assistant:** wird nur im eigenen Netz angesprochen. Der Server liest dort und schaltet nichts. Einzige Ausnahme: Meldungen an die Handys, die du auswählst. Sie laufen über die Home-Assistant-App und damit über deren Push-Dienst bei Apple oder Google.
 
 ## Entwickeln

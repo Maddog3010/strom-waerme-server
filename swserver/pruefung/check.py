@@ -329,6 +329,28 @@ async def _(k, m):
     return [*r, Glied("Heute", f"{t['deckung'] * 100:.0f} % der Zeit gezählt", t["deckung"] > .97, "geraet", "Heute fehlt ein Stück. Der Server war aus, oder eine Quelle hat nicht geantwortet."), Glied("Nachgeholt", "ja, aus dem Zählerstand" if t["nachgeholt"] else "nichts", True), _laeuft(k)]
 
 
+@punkt("energie.geld", "Preis oder Kosten stimmen nicht", "Strompreis, Tarif, fehlende Preise")
+async def _(k, m):
+    r, l = _energie(k)
+    if not l:
+        return r
+    p, zu = k.energie.preise, {"titel": "Zum Strompreis", "ziel": "energie/platz/preis"}
+    lage, t = p.lage(), k.verb.laufend.get("tibber")
+    q = lage["quelle"]
+    r = [Glied("Quelle", {"tibber": "Tibber", "geraet": "ein Sensor aus Home Assistant", "fest": "fester Preis"}.get(q, "keine gewählt"), bool(q), "einstellung", "Es ist noch kein Strompreis eingestellt. Ohne ihn zeigt das Modul keine Kosten.", zu)]
+    if q == "tibber" and t:
+        s = t.stand()
+        r.append(Glied("Tibber", s["text"] or ("antwortet" if s["art"] == "ok" else "wird gefragt"), None if s["art"] == "verbindet" else s["art"] == "ok", "geraet", s["text"], zu))
+    if q:
+        r.append(Glied("Preis jetzt", f"{lage['ct']:.1f} ct".replace(".", ",") if lage["ct"] is not None else "fehlt", lage["ct"] is not None, "geraet", "Für die laufende Viertelstunde gibt es keinen Preis. Ein fester Preis springt ein, wenn du einen einträgst.", zu))
+        w = k.energie.zeitraum("monat")
+        ohne = (w["geld"] or {}).get("offen", 0)
+        r.append(Glied("Dieser Monat", f"für {ohne:.1f} kWh fehlt der Preis".replace(".", ",") if ohne > .1 else "jede Viertelstunde hat einen Preis", ohne <= .1, "einstellung", "Ein Teil des Monats lief ohne Preis. Trage einen festen Preis ein, dann gilt er für diese Zeit.", zu))
+        g = lage["tarif"]
+        r.append(Glied("Grundpreis", "eingetragen" if g["grund"] is not None else "fehlt, die Summe ist dann kleiner als auf der Rechnung", True if g["grund"] is not None else None))
+    return r
+
+
 # ---------------------------------------------------------------- Meldungen. Namen von Handys stehen hier nie.
 ZU_MELDEN = {"titel": "Zu den Meldungen", "ziel": "melden"}
 

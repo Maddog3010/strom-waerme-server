@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.1.6
+
+- Neu: Woche, Monat und Jahr. Mit Vergleich bis zum gleichen Tag im Zeitraum davor. Ein Tipp auf einen Balken öffnet den Tag oder Monat.
+- Neu: Strompreis. Wahlweise direkt von Tibber, aus Home Assistant oder als fester Preis. Jede Viertelstunde rechnet mit ihrem eigenen Preis.
+- Neu: Günstigste Stunden. Mit Tibber stehen die Preise für heute und morgen auf der Seite Energie.
+- Neu: Geld. Was der Strom gekostet hat, was die Einspeisung bringt und welchen Vorteil die Anlage hat.
+- Neu: Der Fehler-Check prüft, ob der Preis stimmt oder fehlt.
+
 ## 0.1.5
 
 - Neu: Energie. Was gerade fließt, was der Tag gebracht hat und woher der Strom kam. Zum Blättern durch die Tage.

@@ -1,6 +1,6 @@
 # Anleitung
 
-Der Server ist in der Beta. Er kann bisher das Wetter: Vorhersage, Radar, Warnungen, Meldungen und Wandtablet. Dazu kommt Energie: Strom jetzt und im Tagesverlauf. Die Wetterdaten gelten für Deutschland.
+Der Server ist in der Beta. Er kann bisher das Wetter: Vorhersage, Radar, Warnungen, Meldungen und Wandtablet. Dazu kommt Energie: Strom jetzt, nach Tag, Woche, Monat und Jahr, mit Kosten. Die Wetterdaten gelten für Deutschland.
 
 - [Installieren](#installieren): [Home Assistant](#home-assistant), [Proxmox](#proxmox), [Docker](#docker), [Debian](#debian)
 - [Einrichten](#einrichten)
@@ -90,7 +90,19 @@ Bei einem Fronius GEN24 ist die Schnittstelle ab Werk aus. Öffne die Weboberfl�
 
 Fragt die Seite, ob du gerade Strom kaufst oder einspeist, dann antworte einmal. Danach stimmt die Richtung.
 
-Gezählt wird ab dem Einrichten. Frühere Werte, Preise und einzelne Verbraucher folgen mit den nächsten Versionen.
+Gezählt wird ab dem Einrichten. Frühere Werte und einzelne Verbraucher folgen mit den nächsten Versionen.
+
+### Strompreis und Geld
+
+Öffne auf der Seite Energie **Quellen** und dort **Strompreis**. Du hast drei Wege:
+
+- **Tibber direkt:** Lege unter [developer.tibber.com](https://developer.tibber.com/settings/access-token) einen Zugriffsschlüssel an und füge ihn ein. Du bekommst die Preise für heute und morgen. Die letzten sieben Tage holt der Server gleich mit.
+- **Aus Home Assistant:** Nimm einen Sensor mit der Einheit €/kWh oder ct/kWh. Damit kennt der Server nur den Preis von jetzt, nicht den von morgen.
+- **Fester Preis:** Trage ihn unter „Dein Tarif“ ein. Er springt auch ein, wenn der Preis von Tibber oder Home Assistant fehlt.
+
+Trage dort auch die Vergütung für die Einspeisung und den Grundpreis ein. Dann passt die Summe zu deiner Rechnung. Ändert sich der Tarif, wähle „ab heute“. Die Zeit davor bleibt dann, wie sie war.
+
+Der Schlüssel von Tibber gilt für dein ganzes Tibber-Konto. Er bleibt auf deinem Server und auch in dessen Sicherungen. Gib deshalb keine Sicherung weiter.
 
 ## Handys
 

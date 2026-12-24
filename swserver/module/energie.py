@@ -9,6 +9,8 @@ import datetime as dt
 import math
 import time
 
+from .preise import Preise
+
 FELDER = ("erz", "direkt", "akku_s", "akku_n", "netz", "ein", "last", "lade_s", "lade_n", "bezug")
 SCHRITT = 10
 LUECKE = 120             # so lange darf ein Schritt dauern, längere Pausen gelten als Lücke
@@ -45,7 +47,8 @@ def sonnenhoehe(lat: float, lon: float, t: float) -> float:
 
 class Energie:
     def __init__(self, k) -> None:
-        self.k, self.sp = k, k.sp
+        self.k, self.sp, self.preise = k, k.sp, Preise(k)
+        self._tage: dict[dt.date, dict] = {}              # fertige Tage, damit ein ganzes Jahr sofort da ist
         m = self.sp.wert("energie.stand") or {}
         self.sonne, self.netzstrom = float(m.get("sonne", 0)), float(m.get("netz", 0))     # kWh im Speicher, nach Herkunft
         self.letzter = float(m.get("zeit", 0))           # letzter gezählter Augenblick
@@ -131,6 +134,7 @@ class Energie:
 
     def schritt(self, jetzt: float | None = None) -> None:
         jetzt = jetzt or time.time()
+        self.preise.schritt(jetzt)
         if not self._platz("zaehler"):
             self.jetzt = None
             return
@@ -239,7 +243,7 @@ class Energie:
                 a = l.get(v)
                 l[v] = {"zeit": v, **{f: (a[f] if a else 0) + z[f] for f in (*FELDER, "sek")}, "art": (a["art"] if a else 0) | int(z["art"])}
         s = self.summe(von, bis)
-        erster = (self.sp.eine("SELECT MIN(zeit) z FROM energie") or {}).get("z")
+        erster = self._erster()
         _, gv, _ = self._tag((d - dt.timedelta(days=1)).isoformat())
         g = self.summe(gv, gv + (ende - von)) if ende > von else None
         # Vollständig heißt: Fast alles gemessen oder aus den Zählern nachgeholt
@@ -247,10 +251,122 @@ class Energie:
         beginn = max(von, erster or von)
         deckung = min(1.0, (s["sek"] + geholt) / max(1, ende - beginn)) if ende > beginn else 1.0
         g_ok = g and g["sek"] > .9 * (ende - von)
-        return {"tag": d.isoformat(), "heute": bis > jetzt, "von": int(von), "bis": int(bis), "ende": int(ende), "summe": {f: round(s[f], 3) for f in FELDER}, "deckung": round(deckung, 3), "nachgeholt": bool(geholt > 60),
+        heute = bis > jetzt
+        morgen = self.preise.liste(bis, self._grenze(d + dt.timedelta(days=2))) if heute else []
+        return {"tag": d.isoformat(), "heute": heute, "geld": self._geld(self._tagwerte(d, jetzt)), "preise": self.preise.liste(von, bis), "morgen": morgen, "von": int(von), "bis": int(bis), "ende": int(ende), "summe": {f: round(s[f], 3) for f in FELDER}, "deckung": round(deckung, 3), "nachgeholt": bool(geholt > 60),
                 "ohne_speicher": any(x["art"] & OHNE_SPEICHER for x in l.values()), "seit": int(erster) if erster and erster > von else 0,
                 "gestern": {f: round(g[f], 3) for f in FELDER} if g_ok else None, "erster": dt.datetime.fromtimestamp(erster, self.k.e.zone).date().isoformat() if erster else None,
                 "viertel": [{"zeit": v, **{f: round(x[f] * 3600 / max(60, x["sek"] if not x["art"] & NACHGEHOLT else VIERTEL), 3) for f in ("erz", "direkt", "akku_s", "akku_n", "netz", "last")}} for v, x in sorted(l.items()) if x["sek"] >= 60 or x["art"] & NACHGEHOLT]}
+
+    # ---- Woche, Monat, Jahr
+    def vergiss(self) -> None:
+        self._tage = {}
+
+    def _erster(self) -> int | None:
+        return (self.sp.eine("SELECT MIN(zeit) z FROM energie") or {}).get("z") or min(self.offen, default=None)
+
+    def _grenze(self, d: dt.date) -> float:
+        return dt.datetime(d.year, d.month, d.day, tzinfo=self.k.e.zone).timestamp()
+
+    def _tagwerte(self, d: dt.date, jetzt: float) -> dict:
+        """Summen eines Tages samt Geld in Cent. Jede Viertelstunde zählt mit ihrem eigenen Preis."""
+        if d in self._tage:
+            return self._tage[d]
+        von, bis = self._grenze(d), self._grenze(d + dt.timedelta(days=1))
+        r = self.sp.eine(f"""SELECT {', '.join(f'COALESCE(SUM(e.{f}),0) {f}' for f in (*FELDER, 'sek'))}, COALESCE(SUM(CASE WHEN e.art&1 THEN {VIERTEL}-e.sek ELSE 0 END),0) geholt,
+            COALESCE(SUM(e.bezug*p.ct),0) kosten, COALESCE(SUM(e.last*p.ct),0) ohne, COALESCE(SUM(CASE WHEN p.ct IS NULL THEN e.bezug END),0) b0, COALESCE(SUM(CASE WHEN p.ct IS NULL THEN e.last END),0) l0
+            FROM energie e LEFT JOIN preis p ON p.zeit=e.zeit WHERE e.zeit>=? AND e.zeit<?""", int(von), int(bis))
+        for v, z in self.offen.items():
+            if von <= v < bis:
+                x = self.sp.eine("SELECT ct FROM preis WHERE zeit=?", v)
+                for f in (*FELDER, "sek"):
+                    r[f] += z[f]
+                r["geholt"] += VIERTEL - z["sek"] if int(z["art"]) & NACHGEHOLT else 0
+                for ziel, rest, f in (("kosten", "b0", "bezug"), ("ohne", "l0", "last")):
+                    r[ziel if x else rest] += z[f] * (x["ct"] if x else 1)
+        t = self.preise.tarif(d)
+        if t["fest"] is not None:
+            r["kosten"], r["ohne"], r["b0"], r["l0"] = r["kosten"] + r["b0"] * t["fest"], r["ohne"] + r["l0"] * t["fest"], 0.0, 0.0
+        r["verg"] = r["ein"] * (t["verg"] or 0)
+        monat = (d.replace(day=28) + dt.timedelta(days=4)).replace(day=1) - d.replace(day=1)
+        r["grund"] = (t["grund"] or 0) * 100 / monat.days if von <= jetzt and (r["sek"] or r["geholt"]) else 0.0
+        r["dauer"] = bis - von
+        if jetzt - bis > NACHHOLEN + 86400:               # so lange kann sich ein Tag noch ändern
+            self._tage[d] = r
+        return r
+
+    @staticmethod
+    def _plus(l: list[dict]) -> dict:
+        return {f: sum(x[f] for x in l) for f in (*FELDER, "sek", "geholt", "kosten", "ohne", "b0", "l0", "verg", "grund", "dauer")}
+
+    def _geld(self, s: dict) -> dict | None:
+        """Beträge in Euro. „vorteil“: was das Haus ohne Anlage gekostet hätte, minus dem, was es wirklich gekostet hat."""
+        bekannt = s["bezug"] - s["b0"]
+        if not self.preise.quelle() and s["b0"] + s["l0"] > 0 and not s["kosten"] + s["ohne"]:
+            return None
+        return {"kosten": round(s["kosten"] / 100, 2), "grund": round(s["grund"] / 100, 2), "verg": round(s["verg"] / 100, 2), "ohne": round(s["ohne"] / 100, 2), "vorteil": round((s["ohne"] - s["kosten"] + s["verg"]) / 100, 2),
+                "ct": round(s["kosten"] / bekannt, 1) if bekannt > .05 else None, "offen": round(s["l0"], 1)}
+
+    def zeitraum(self, art: str, tag: str | None = None, jetzt: float | None = None) -> dict:
+        """Eine Woche, ein Monat oder ein Jahr. Verglichen wird bis zum gleichen Punkt im Zeitraum davor."""
+        jetzt = jetzt or time.time()
+        eins = dt.timedelta(days=1)
+        heute = dt.datetime.fromtimestamp(jetzt, self.k.e.zone).date()
+        d = dt.date.fromisoformat(tag) if tag else heute
+        if not 2000 <= d.year <= 2100:
+            raise ValueError(tag)
+        if art == "woche":
+            a = d - dt.timedelta(days=d.weekday())
+            b, vor = a + dt.timedelta(days=7), a - dt.timedelta(days=7)
+        elif art == "monat":
+            a = d.replace(day=1)
+            b, vor = (a + dt.timedelta(days=32)).replace(day=1), (a - eins).replace(day=1)
+        elif art == "jahr":
+            a = d.replace(month=1, day=1)
+            b, vor = a.replace(year=a.year + 1), a.replace(year=a.year - 1)
+        else:
+            raise ValueError(art)
+        erster = self._erster()
+        start = dt.datetime.fromtimestamp(erster, self.k.e.zone).date() if erster else heute
+        tage = {}
+        x = max(a, start)
+        while x < b and x <= heute:
+            tage[x] = self._tagwerte(x, jetzt)
+            x += eins
+        s = self._plus(list(tage.values()))
+        zeige = lambda y: {f: round(y[f], 2) for f in ("erz", "direkt", "akku_s", "akku_n", "netz", "ein", "last", "bezug")} | {"kosten": round(y["kosten"] / 100, 2)}  # noqa: E731
+        balken = []
+        if art == "jahr":
+            for m in range(1, 13):
+                l = [y for t, y in tage.items() if t.month == m]
+                balken.append({"ab": a.replace(month=m).isoformat(), "da": bool(l), **zeige(self._plus(l))})
+        else:
+            x = a
+            while x < b:
+                y = tage.get(x)
+                balken.append({"ab": x.isoformat(), "da": bool(y and (y["sek"] or y["geholt"])), **zeige(y or self._plus([]))})
+                x += eins
+        von, bis = self._grenze(a), self._grenze(b)
+        ende, beginn = min(bis, jetzt), max(von, erster or von)
+        deckung = min(1.0, (s["sek"] + s["geholt"]) / (ende - beginn)) if ende - beginn > 60 else 1.0
+        # Zum Vergleich gleich viele Tage aus dem Zeitraum davor, der letzte bis zur gleichen Uhrzeit
+        v = None
+        if erster and vor >= start and self._grenze(vor) >= erster - 3600 and a <= heute:
+            n = (min(b, heute) - a).days if heute < b else (a - vor).days
+            grenze = min(a, vor + dt.timedelta(days=n))
+            uhr = jetzt - self._grenze(heute) if heute < b and grenze < a else 0
+            l, x = [], vor
+            while x < grenze:
+                l.append(self._tagwerte(x, jetzt))
+                x += eins
+            p = self._plus(l)
+            if uhr:
+                t = self.summe(self._grenze(grenze), self._grenze(grenze) + uhr)
+                p = {**p, **{f: p[f] + t[f] for f in (*FELDER, "sek")}}
+            if p["sek"] + p["geholt"] > .9 * (self._grenze(grenze) + uhr - self._grenze(vor)):
+                v = {f: round(p[f], 2) for f in FELDER}
+        return {"art": art, "ab": a.isoformat(), "letzter": (b - eins).isoformat(), "heute": heute.isoformat(), "aktuell": a <= heute < b, "vor": vor.isoformat(), "nach": b.isoformat(), "zurueck": start < a, "summe": {f: round(s[f], 3) for f in FELDER}, "geld": self._geld(s), "balken": balken,
+                "vorher": v, "deckung": round(deckung, 3), "nachgeholt": s["geholt"] > 60, "seit": int(erster) if erster and erster > von else 0, "ende": int(ende)}
 
     # ---- Für die Seite
     def fragen(self) -> list[dict]:
@@ -265,13 +381,13 @@ class Energie:
 
     def lage(self) -> dict:
         if not self._platz("zaehler"):
-            return {"bereit": False}
+            return {"bereit": False, "preis": self.preise.lage()}
         j, jetzt = self.jetzt, time.time()
         if not j or jetzt - j["zeit"] > 60:
             j = {**self.lies(jetzt), "teil": None}
         t = j["teil"]
         fehlt = [n for n, w in (("Zähler", j["netz"]), ("Solaranlage", j["solar"])) if w is None] + ([] if j["speicher_da"] else ["Speicher"])
-        return {"bereit": True, "da": t is not None, "satz": satz(j, t), "fehlt": fehlt, "reserve": j["reserve"], "fragen": self.fragen(), "hat_solar": j["hat_solar"] or j["module"] > 0, "hat_speicher": j["speicher"], "ladung": round(j["ladung"]) if j["ladung"] is not None else None,
+        return {"bereit": True, "preis": self.preise.lage(), "da": t is not None, "satz": satz(j, t), "fehlt": fehlt, "reserve": j["reserve"], "fragen": self.fragen(), "hat_solar": j["hat_solar"] or j["module"] > 0, "hat_speicher": j["speicher"], "ladung": round(j["ladung"]) if j["ladung"] is not None else None,
                 "jetzt": {"netz": round(j["netz"]) if j["netz"] is not None else None, "erz": round(j["solar"] + j["module"]) if j["solar"] is not None else None, "last": round(t["last"]) if t else None, "aus": round(j["aus"]), "ein": round(j["ein"]), "akku": round(j["aus"] - j["ein"] - j["module"])}}
 
 

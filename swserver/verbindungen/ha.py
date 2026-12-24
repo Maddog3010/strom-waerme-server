@@ -331,6 +331,12 @@ class HA:
         d["art"] = arten.erkenne(d["name"], ent, d["integration"])
         return {**d, "fremd": fremd, "ent": ent}
 
+    def alles(self) -> list[dict]:
+        """Jedes Gerät und jede einzelne Entität, auch Dienste wie Strompreise."""
+        einzeln = set(self.je.get("", [])) | (self.zustaende.keys() - self.register.keys())
+        l = [*self.geraete, *("e:" + (self.register[i]["id"] if i in self.register else i) for i in sorted(einzeln) if i.split(".")[0] not in UNGEEIGNET)]
+        return [b for x in l if (b := self.beschreibe(x))]
+
     def liste(self) -> list[dict]:
         """Gruppen wie in Home Assistant: Integration, darin ihre Geräte."""
         da = {g["fremd"] for g in self.k.verb.gewaehlt()}

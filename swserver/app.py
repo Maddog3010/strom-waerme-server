@@ -454,6 +454,8 @@ async def verbinden(req):
         await k.verb.verbinde_direkt(wer)
     elif art == "fronius":
         return gut(zaehler=await k.verb.verbinde_fronius(text(d, "adresse"), wer))
+    elif art == "tibber":
+        return gut(haeuser=await k.verb.verbinde_tibber(text(d, "schluessel"), text(d, "haus"), wer))
     elif art == "ha":
         await k.verb.verbinde_ha(text(d, "adresse"), text(d, "schluessel"), wer)
     else:
@@ -550,6 +552,23 @@ async def energie_tag(req):
         return gut(**req.app[K].energie.tag(req.query.get("tag") or None))
     except (ValueError, OverflowError) as err:
         raise web.HTTPBadRequest from err
+
+
+@r.get("/api/energie/zeitraum/{art}")
+@darf()
+async def energie_zeitraum(req):
+    try:
+        return gut(**req.app[K].energie.zeitraum(req.match_info["art"], req.query.get("tag") or None))
+    except (ValueError, OverflowError) as err:
+        raise web.HTTPBadRequest from err
+
+
+@r.put("/api/energie/tarif")
+@admin
+async def energie_tarif(req):
+    k = req.app[K]
+    k.energie.preise.setze(await daten(req), req["wer"]["name"])
+    return gut(preis=k.energie.preise.lage())
 
 
 @r.get("/api/wetter/radar")

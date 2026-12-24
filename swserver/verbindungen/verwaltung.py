@@ -9,13 +9,14 @@ from urllib.parse import urlsplit
 from . import arten, orte
 from .dienst import LOG, Stoerung
 from .dwd import DWD
-from . import fronius
+from . import fronius, tibber
 from .fronius import Fronius
 from .ha import HA, SUPERVISOR, Leitung, adresse, direkt, schluessel_von_ha
 from .nina import NINA
+from .tibber import Tibber
 
 DIENSTE = {"dwd": DWD, "nina": NINA}
-NAMEN = {"ha": "Home Assistant", "dwd": "DWD", "nina": "NINA", "fronius": "Fronius"}
+NAMEN = {"ha": "Home Assistant", "dwd": "DWD", "nina": "NINA", "fronius": "Fronius", "tibber": "Tibber"}
 
 
 def watt(w: float) -> str:
@@ -39,7 +40,7 @@ class Verwaltung:
             self._starte(v)
 
     def _starte(self, v: dict) -> None:
-        x = HA(self.k, v["adresse"], v["geheim"]) if v["art"] == "ha" else Fronius(self.k, v["adresse"]) if v["art"] == "fronius" else DIENSTE[v["art"]](self.k)
+        x = HA(self.k, v["adresse"], v["geheim"]) if v["art"] == "ha" else Fronius(self.k, v["adresse"]) if v["art"] == "fronius" else Tibber(self.k, v["adresse"], v["geheim"]) if v["art"] == "tibber" else DIENSTE[v["art"]](self.k)
         self.laufend[v["art"]] = x
         self.aufgaben[v["art"]] = asyncio.get_running_loop().create_task(self._lauf(v["art"], x))
 
@@ -95,6 +96,17 @@ class Verwaltung:
         bekannt = [fronius.adresse(u) for g in (ha.geraete.values() if ha else []) if "fronius" in str(g.get("manufacturer")).lower() and (u := g.get("configuration_url")) and str(u).startswith("http")]
         return await fronius.suche(self.k.http, list(dict.fromkeys(bekannt)), [seite, urlsplit(ha.url).hostname or ""] if ha else [seite])
 
+    async def verbinde_tibber(self, schluessel: str, haus: str, wer: str) -> list[dict]:
+        """Gibt die Häuser zurück, wenn erst eines gewählt werden muss. Sonst ist Tibber danach verbunden."""
+        s = tibber.pruefe_form(schluessel)
+        l = await tibber.haeuser(self.k.http, s)
+        if len(l) > 1 and not haus:
+            return l
+        if haus and haus not in [x["id"] for x in l]:
+            raise Stoerung("Dieses Haus gibt es im Konto nicht.")
+        await self._speichere("tibber", haus or l[0]["id"], s, wer)
+        return []
+
     async def verbinde_dienst(self, art: str, ort_id: str, wer: str) -> None:
         if art not in DIENSTE:
             raise Stoerung("Diesen Dienst gibt es noch nicht.")
@@ -132,6 +144,8 @@ class Verwaltung:
             raise Stoerung("Diese Verbindung gibt es nicht.")
         await self._beende(art)
         self.sp.tu("DELETE FROM verbindung WHERE art=?", art)
+        if art == "tibber":
+            self.k.energie.preise.quelle_gewechselt()
         self.k.p.schreib(wer, "verbindung", f"{NAMEN[art]} getrennt")
         self.k.melde("verbindungen")
 
@@ -166,15 +180,21 @@ class Verwaltung:
         ha.neu_waehlen.set()
         return i
 
-    def passe_an(self, i: int, erlaubt: list[str]) -> None:
+    def passe_an(self, i: int, erlaubt: list[str], rolle: str = "") -> None:
         """Ein Gerät kommt auf einen Platz: Art prüfen und Sensoren ergänzen, die es bei der Auswahl noch nicht gab."""
         g, ha = self.geraet(i), self.ha
         b = ha.beschreibe(g["fremd"]) if ha and ha.geladen else None
         if not b:
             return
         art = g["art"] if g["art"] in erlaubt else b["art"] if b["art"] in erlaubt else erlaubt[0]
+        if rolle and art != g["art"] and self.sp.eine("SELECT 1 FROM platz WHERE geraet=? AND NOT (modul='energie' AND platz='preis')", i):
+            raise Stoerung(f"Der Server nutzt dieses Gerät schon als {arten.ARTEN[g['art']]['titel']}. Wähle für den Preis den einzelnen Sensor unter „Ohne Gerät“.")
         alt = g["zuordnung"] if art == g["art"] else {}
         neu = {**{n: e for n, e in arten.ordne(art, b["ent"]).items() if e not in alt.values()}, **alt}
+        if rolle and rolle not in neu:
+            if not (e := arten.ordne("strompreis", b["ent"]).get(rolle)):
+                raise Stoerung("Dieses Gerät kennt keinen Strompreis in Euro oder Cent je kWh.")
+            neu[rolle] = e
         if (art, neu) != (g["art"], g["zuordnung"]):
             self.sp.tu("UPDATE geraet SET art=?, zuordnung=?, richtung=? WHERE id=?", art, json.dumps(neu), g["richtung"] if art == g["art"] else 0, i)
             ha.neu_waehlen.set()
@@ -231,7 +251,7 @@ class Verwaltung:
 
     def zeige(self, g: dict) -> dict:
         a, w = arten.ARTEN[g["art"]], self.werte(g)
-        haupt = next((f"{arten.schreib(w[n]['wert'], w[n]['einheit'])}" for n in ("leistung", "ladung", "temp", "regenrate", "regensumme", "boeen", "wind") if n in w and isinstance(w[n]["wert"], (int, float)) and not isinstance(w[n]["wert"], bool)), "")
+        haupt = next((f"{arten.schreib(w[n]['wert'], w[n]['einheit'])}" for n in ("leistung", "ladung", "temp", "regenrate", "regensumme", "boeen", "wind", "preis") if n in w and isinstance(w[n]["wert"], (int, float)) and not isinstance(w[n]["wert"], bool)), "")
         if not haupt and "nass" in w and w["nass"]["wert"] is not None:
             haupt = "nass" if w["nass"]["wert"] else "trocken"
         if g["art"] == "zaehler" and g["richtung"] and isinstance(l := (w.get("leistung") or {}).get("wert"), float):
@@ -256,7 +276,9 @@ class Verwaltung:
         rollen = []
         for n, ro in arten.ARTEN[g["art"]]["rollen"].items():
             e = g["zuordnung"].get(n, "")
-            wahl = [x["e"] for x in ent if x["bereich"] in ro["bereich"] and (not ro["klassen"] or x["klasse"] in ro["klassen"] or not x["klasse"])]
+            wahl = [x["e"] for x in ent if x["bereich"] in ro["bereich"] and (not ro["einheit"] or x.get("einheit") in ro["einheit"]) and (not ro["klassen"] or x["klasse"] in ro["klassen"] or not x["klasse"])]
+            if ro["einheit"] and not e and not wahl:
+                continue                                  # ein Zähler ohne Preissensor braucht dafür keine Zeile
             x = w.get(n) or {}
             v = x.get("wert")
             rollen.append({"id": n, "titel": ro["titel"], "e": e, "wahl": wahl, "wert": arten.schreib(v, x["einheit"]) if isinstance(v, (int, float)) and not isinstance(v, bool) else {True: "ja", False: "nein"}.get(v, str(v)) if v is not None else "", "roh": v})
@@ -267,5 +289,5 @@ class Verwaltung:
     def uebersicht(self) -> dict:
         da = {v["art"]: v for v in self.sp.alle("SELECT art, adresse FROM verbindung")}
         ha = self.ha
-        return {"direkt": self.k.als_ha_app and bool(schluessel_von_ha()), "ort": self.ort, "verbindungen": [{"art": a, "name": NAMEN[a], "adresse": "" if v["adresse"] == SUPERVISOR else v["adresse"], "direkt": v["adresse"] == SUPERVISOR, "stand": self.laufend[a].stand() if a in self.laufend else {"art": "verbindet", "text": "", "zeit": 0}} for a, v in da.items()],
+        return {"direkt": self.k.als_ha_app and bool(schluessel_von_ha()), "ort": self.ort, "verbindungen": [{"art": a, "name": NAMEN[a], "adresse": "" if v["adresse"] == SUPERVISOR or a == "tibber" else v["adresse"], "direkt": v["adresse"] == SUPERVISOR, "stand": self.laufend[a].stand() if a in self.laufend else {"art": "verbindet", "text": "", "zeit": 0}} for a, v in da.items()],
                 "ha": {"geraete": len(ha.geraete), "version": ha.version, "geladen": bool(ha.geladen)} if ha else None, "geraete": [self.zeige(g) for g in self.gewaehlt()]}
