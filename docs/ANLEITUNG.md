@@ -109,6 +109,17 @@ Was der Server selbst gezählt hat, bleibt. Übernommene Werte kannst du dort wi
 
 Jahre, die Home Assistant nicht kennt, trägst du unter „Jahre davor“ als Summe ein. Im ersten Jahr mit Stundenwerten gehört dort nur die Zeit davor hinein.
 
+### Meldungen zum Strom
+
+Unter **Einstellen**, **Meldungen** steht der Abschnitt **Strom**. Zwei Meldungen sind ab Werk an, zwei schaltest du bei Bedarf ein:
+
+- **Anlage liefert nichts** (an): Es ist seit zwei Stunden hell genug, aber vom Dach kommt nichts. Dafür braucht der Server deinen Ort aus dem Wetter.
+- **Eine Quelle schweigt** (an): Zähler, Solaranlage oder Speicher liefern seit einer Stunde keine Werte.
+- **Strom übrig** (aus): Zehn Minuten lang geht im Schnitt mehr ins Netz als deine Grenze. Den Text schreibst du selbst.
+- **Ungewöhnlicher Verbrauch** (aus): Das Haus braucht drei Stunden lang mehr als sonst um diese Zeit. Der Server braucht dafür sieben Tage zum Lernen. Hast du alte Werte übernommen, geht es sofort.
+
+Alle vier halten sich an die Ruhezeit und an „Heute stumm“. Solange der Server leise ist, schreibt er nur auf, was er gemeldet hätte.
+
 ### Strompreis und Geld
 
 Öffne auf der Seite Energie **Quellen** und dort **Strompreis**. Du hast drei Wege:

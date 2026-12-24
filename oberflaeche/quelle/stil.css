@@ -92,5 +92,6 @@ details>summary{list-style:none;display:flex;justify-content:space-between;align
 table.jahre{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.jahre th,.jahre td{text-align:right;padding:9px 0 9px 6px;border-top:1px solid var(--li)}.jahre thead th{border:0;font-weight:500;font-size:.8rem;color:var(--l)}.jahre th:first-child{text-align:left;padding-left:0}
 .wandenergie{display:block;color:inherit;text-decoration:none;padding:16px 20px}.wandenergie .satz{margin:0 0 12px}.vier{display:flex;justify-content:space-between;gap:10px;text-align:center}.vier .gi{margin:0 auto 4px}.vier b{display:block;white-space:nowrap}
 [hidden]{display:none!important}
-.zeile>span{flex-wrap:wrap;column-gap:9px;row-gap:0}.zeile>span>i{flex:none}.gewaehlt .rund{flex:none;align-self:center;height:44px}.wand .z.tag b{white-space:nowrap}@media(max-height:790px),(max-width:1100px){.wandenergie .heutewerte>:nth-child(n+4){display:none}}
+.zeile>span{flex-wrap:wrap;column-gap:9px;row-gap:0}.zeile>span>i{flex:none}.gewaehlt .rund{flex:none;align-self:center;height:44px}.wand .z.tag b{white-space:nowrap}@media(max-width:1100px){.wand .z.tag{gap:6px}.wand .z.tag .spanne{gap:4px;min-width:0}.wand .z.tag .spanne span{width:2em}}@media(max-height:790px),(max-width:1100px){.wandenergie .heutewerte>:nth-child(n+4){display:none}}
 .wohin .mm>span:last-child{white-space:nowrap;padding-left:8px}
+.auffall .z:first-child{border-top:0}

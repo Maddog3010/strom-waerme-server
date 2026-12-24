@@ -27,6 +27,7 @@ from .module import wetter
 from .module.energie import SCHRITT, Energie
 from .module.melden import Meldestelle
 from .module.plaetze import MODULE, Module
+from .module.stromwaechter import Stromwaechter
 from .module.uebernahme import Uebernahme
 from .module.verbraucher import Verbraucher
 from .pruefung import check
@@ -46,7 +47,9 @@ NAMEN = {"kanal": "Update-Kanal", "suchen": "Updates suchen", "korrekturen_auto"
          "update_zeit": "Uhrzeit für Updates", "sicherung_zeit": "Uhrzeit für Sicherungen", "melden": "Version und Abstürze melden", "zeitzone": "Zeitzone",
          "w_sturm_an": "Warnung bei Sturm", "w_gewitter_an": "Warnung bei Gewitter", "w_regen_an": "Warnung bei Starkregen", "w_glaette_an": "Warnung bei Frost und Glätte", "w_hitze_an": "Warnung bei Hitze",
          "w_sturm": "Sturm ab km/h", "w_regen": "Starkregen ab mm", "w_glaette": "Frost ab °C", "w_hitze": "Hitze ab °C",
-         "m_leise": "Leiser Betrieb", "m_ruhe_an": "Ruhezeit", "m_ruhe_von": "Ruhezeit von", "m_ruhe_bis": "Ruhezeit bis", "m_tablet": "Vollbild am Wandtablet ab Stufe"}
+         "m_leise": "Leiser Betrieb", "m_ruhe_an": "Ruhezeit", "m_ruhe_von": "Ruhezeit von", "m_ruhe_bis": "Ruhezeit bis", "m_tablet": "Vollbild am Wandtablet ab Stufe",
+         "s_anlage": "Meldung, wenn die Anlage nichts liefert", "s_quellen": "Meldung, wenn eine Quelle schweigt", "s_uebrig": "Meldung, wenn Strom übrig ist", "s_mehr": "Meldung bei ungewöhnlichem Verbrauch",
+         "s_uebrig_watt": "Strom übrig ab Watt", "s_mehr_watt": "Mehrverbrauch ab Watt", "s_uebrig_text": "Text bei übrigem Strom"}
 
 
 class Kern:
@@ -72,6 +75,7 @@ class Kern:
         self.energie = Energie(self)
         self.verbraucher = Verbraucher(self)
         self.uebernahme = Uebernahme(self)
+        self.stromwaechter = Stromwaechter(self)
         self._werte_uhr: asyncio.TimerHandle | None = None
 
     def melde(self, was: str) -> None:
@@ -298,6 +302,7 @@ def erste_schritte(k: Kern) -> list[dict]:
     if k.sp.wert("schritte.weg"):
         return []
     l = [("wetter", "Wetter einrichten", "Dein Ort genügt", "wetter", wetter.lage(k)["bereit"]),
+         ("energie", "Energie einrichten", "Dein Stromzähler genügt", "energie", k.module.zeige("energie")["bereit"]),
          ("ha", "Home Assistant verbinden", "Für Handys und eigene Sensoren", "verbindungen/ha", bool(k.sp.eine("SELECT 1 FROM verbindung WHERE art='ha'"))),
          ("handy", "Handy auswählen", "Damit dich Warnungen erreichen", "melden", bool(k.meldestelle.empfaenger())),
          ("laut", "Laut schalten", "Nach ein paar Tagen Zusehen", "melden", not k.e["m_leise"])]
@@ -345,7 +350,7 @@ async def einstellungen_setzen(req):
         k.sp.setze("update.neu", None)
         k.starte(k.updates.pruefen(req["wer"]["name"]))
     k.melde("einstellungen")
-    if any(n.startswith("m_") for n in neu):
+    if any(n.startswith(("m_", "s_")) for n in neu):
         k.melde("melden")
     if any(n.startswith("w_") for n in neu):
         k.waechter.schritt()
@@ -887,7 +892,8 @@ async def seite(req):
     if req.match_info["pfad"] and p.is_relative_to(UI) and p.is_file():
         fest = p.is_relative_to(UI / "a")
         return web.FileResponse(p, headers={"Cache-Control": "public, max-age=31536000, immutable" if fest else "no-cache"})
-    if "." in req.match_info["pfad"].rsplit("/", 1)[-1]:
+    # Punkte im Fehler-Check heißen „energie.melden“: Auch die sind Seiten, keine Dateien.
+    if "." in req.match_info["pfad"].rsplit("/", 1)[-1] and not req.match_info["pfad"].startswith("check/"):
         raise web.HTTPNotFound
     return web.FileResponse(UI / "index.html", headers={"Cache-Control": "no-cache"})
 
@@ -924,17 +930,18 @@ async def zaehlwerk(k: Kern) -> None:
 
 
 async def wache(k: Kern) -> None:
-    """Der Wächter über das Wetter. Ein Fehler steht im Fehler-Check und hält ihn nicht an."""
+    """Die Wächter über Wetter und Strom. Ein Fehler steht im Fehler-Check und hält ihn nicht an."""
     while True:
         await asyncio.sleep(20)
-        try:
-            k.waechter.schritt()
-            if "Wetter" in k.dienste_fehler:
-                k.dienste_fehler.remove("Wetter")
-        except Exception:
-            if "Wetter" not in k.dienste_fehler:
-                LOG.exception("Wetter: Prüfung fehlgeschlagen")
-                k.dienste_fehler.append("Wetter")
+        for name, f in (("Wetter", k.waechter.schritt), ("Stromwächter", k.stromwaechter.schritt)):
+            try:
+                f()
+                if name in k.dienste_fehler:
+                    k.dienste_fehler.remove(name)
+            except Exception:
+                if name not in k.dienste_fehler:
+                    LOG.exception("%s: Prüfung fehlgeschlagen", name)
+                    k.dienste_fehler.append(name)
 
 
 async def _nacht(k: Kern, jetzt: dt.datetime) -> None:

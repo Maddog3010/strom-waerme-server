@@ -37,7 +37,7 @@ class Einstellen extends Seite {
   inhalt() {
     const g = (k: "design" | "glas" | "bewegung") => (v: string) => { geraet.setze(k, v); this.requestUpdate(); }, s = this.stand;
     return html`<div class="stapel">${this.wer.rolle === "tablet" ? nothing : html`<div class="g3">
-      ${this.karte("verbindungen", "link", GELB, "Verbindungen", "Home Assistant, DWD, NINA")}
+      ${this.karte("verbindungen", "link", GELB, "Verbindungen", "Home Assistant, Fronius, DWD und mehr")}
       ${this.karte("melden", "ton", "#f472b6", "Meldungen", "Handys, Wandtablet, Erinnerungen", this.d.leise ? chip("leise", GELB) : nothing)}
       ${this.karte("updates", "runter", TUERKIS, "Update-Center", s.version, s.update ? chip("neu", BLAU) : nothing)}
       ${this.karte("check", "lupe", ORANGE, "Fehler-Check", "prüft und erklärt")}

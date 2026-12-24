@@ -99,6 +99,12 @@ async def test_geheimnisse_stehen_nicht_im_klartext(an):
     assert an.session.cookie_jar.filter_cookies(an.make_url("/"))["sw_sitzung"].value.encode() not in roh
 
 
+async def test_check_seite_laesst_sich_neu_laden(c):
+    a = await c.get("/check/energie.melden")
+    assert a.status == 200 and "text/html" in a.headers["Content-Type"]
+    assert (await c.get("/a/gibtsnicht.js")).status == 404
+
+
 async def test_seite_und_kopfzeilen(c):
     r = await c.get("/tickets/3")
     assert r.status == 200 and "<sw-app>" in await r.text() and "default-src 'none'" in r.headers["Content-Security-Policy"]
@@ -222,7 +228,7 @@ async def test_update_datei_von_hand(an, gegen, tmp_path, schluessel):
 async def test_jeder_punkt_prueft_wirklich(an):
     k = (await an.ruf("pruefung"))["gruppen"]
     ids = [p["id"] for g in k for p in g["punkte"]]
-    assert len(ids) == 35 and set(ids) == set(check.PUNKTE)
+    assert len(ids) == 38 and set(ids) == set(check.PUNKTE)
     for i in [*ids, "alles"]:
         j = await an.ruf("pruefung", {"punkt": i, "mess": {}})
         assert j["ergebnis"]["ergebnis"] in check.ERGEBNIS and (j["ergebnis"]["kette"] or i == "alles")

@@ -24,6 +24,9 @@ FELDER = {
     "m_leise": (True, _bool),                                       # erst nur zeigen, was gemeldet würde
     "m_ruhe_an": (True, _bool), "m_ruhe_von": ("22:00", _uhr), "m_ruhe_bis": ("07:00", _uhr),
     "m_tablet": (3, lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 4),      # Vollbild am Wandtablet ab Stufe, 0 heißt nie
+    "s_anlage": (True, _bool), "s_quellen": (True, _bool), "s_uebrig": (False, _bool), "s_mehr": (False, _bool),                          # Meldungen aus dem Modul Energie
+    "s_uebrig_watt": (2000, _zahl(300, 10000)), "s_mehr_watt": (500, _zahl(200, 3000)),
+    "s_uebrig_text": ("Gute Zeit für die Waschmaschine.", lambda v: isinstance(v, str) and len(v) <= 80 and v == " ".join(v.split())),
     "zeitzone": ("Europe/Berlin", lambda v: isinstance(v, str) and v in available_timezones()),
 }
 

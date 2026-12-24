@@ -3,7 +3,7 @@ import { LitElement, svg } from "lit";
 import { Seite, html, nothing, glas, linie, weg, geh, ruf } from "./basis.js";
 import { platzKarte } from "./wetter.js";
 import { uhr } from "./diagramm.js";
-import { geradeAn, wohinKarte } from "./verbrauch.js";
+import { auffaellig, geradeAn, wohinKarte } from "./verbrauch.js";
 import type { Symbol } from "./symbole.js";
 const SONNE = "#fbbf24", AKKU = "#34d399", NETZ = "#a78bfa", EIN = "#60a5fa", GRAU = "#94a3b8", TUERKIS = "#2dd4bf", ORANGE = "#fb923c";
 export const z = (v: number, n = 1) => v.toLocaleString("de", { minimumFractionDigits: n, maximumFractionDigits: n }).replace("-", "−");
@@ -184,7 +184,7 @@ class EnergieSeite extends Seite {
     return html`${this.admin ? l.fragen.map((f: any) => this.frage(f)) : nothing}
       <div class="zeitwahl"><div class="k reiter" role="group" aria-label="Zeitraum">${(["tag", "woche", "monat", "jahr", "alle"] as Art[]).map((a) => html`<button aria-pressed=${a === this.art} @click=${() => a !== this.art && this.zu(a)}>${a[0].toUpperCase() + a.slice(1)}</button>`)}</div>
         <div class="blaettern r sp" style=${t.sicht === "alle" ? "justify-content:center;min-height:44px" : ""}><button class="b rund" aria-label="Zurück blättern" ?hidden=${t.sicht === "alle"} ?disabled=${this.tut || !zurueck} @click=${() => this.blaettere(-1)}><span class="gespiegelt">${linie("vor")}</span></button><b role="status">${this.name()}</b><button class="b rund" aria-label="Vor blättern" ?hidden=${t.sicht === "alle"} ?disabled=${this.tut || vorn} @click=${() => this.blaettere(1)}>${linie("vor")}</button></div></div>
-      <div class="g2 breit"><div class="stapel">${tag && t.heute ? html`${fluss(l)}${geradeAn(l)}` : nothing}
+      <div class="g2 breit"><div class="stapel">${tag && t.heute ? html`${auffaellig(l)}${fluss(l)}${geradeAn(l)}` : nothing}
         <div class="kacheln">${solar ? kachel("sonne", SONNE, "Erzeugt", s.erz, g?.erz, wie) : nothing}${kachel("haus", TUERKIS, "Verbraucht", s.last, g?.last, wie)}${kachel("runter", NETZ, "Vom Netz", s.bezug, g?.bezug, wie)}${solar ? kachel("hoch", EIN, "Ins Netz", s.ein, g?.ein, wie) : nothing}</div>
         ${tag ? html`<section class="k"><h2>Verlauf</h2><sw-verlauf .tag=${t}></sw-verlauf></section>` : t.eingetragen.length && !t.balken.some((b: any) => b.da) ? nothing : html`<section class="k"><h2>${{ alle: "Jahr für Jahr", jahr: "Monat für Monat" }[t.sicht as string] ?? "Tag für Tag"}</h2><sw-balken .zeit=${t} .oeffne=${(ab: string) => this.zu(t.sicht === "alle" ? "jahr" : t.sicht === "jahr" ? "monat" : "tag", ab)}></sw-balken></section>`}
         ${tag && t.preise.length > 1 ? html`<sw-preis .heute=${t.preise} .morgen=${t.morgen} .live=${t.heute}></sw-preis>` : nothing}
@@ -195,7 +195,7 @@ class EnergieSeite extends Seite {
           ${s.akku_n > .05 ? html`<p class="mm" style="margin-top:6px">Im Netz stecken ${kwh(s.akku_n)}, die der Speicher vorher aus dem Netz geladen hatte.</p>` : nothing}</section>` : nothing}
         ${seit || t.eingetragen?.length || t.uebernommen || t.deckung < .97 || t.nachgeholt || t.ohne_speicher ? html`<section class="k"><h2>Gut zu wissen</h2>${seit ? this.hinweis("uhr", GRAU, `Gezählt seit ${seit}`, t.uebernommen ? "Weiter reicht Home Assistant nicht zurück." : "Ältere Werte lassen sich übernehmen.") : nothing}${t.eingetragen?.length ? this.hinweis("liste", NETZ, `${t.eingetragen.join(", ")} eingetragen`, "nur als Summe, ohne Monate und ohne Grundpreis") : nothing}${t.uebernommen ? this.hinweis("ok", AKKU, tag ? "Übernommen" : "Zum Teil übernommen", "aus Home Assistant, Stunde für Stunde") : nothing}
           ${t.deckung < .97 ? this.hinweis("uhr", ORANGE, `Unvollständig, ${Math.floor(t.deckung * 100)} % gezählt`, "In der übrigen Zeit fehlten Werte.") : nothing}${t.nachgeholt ? this.hinweis("ok", AKKU, "Ein Stück nachgeholt", "aus dem Zählerstand, über die Zeit verteilt") : nothing}${t.ohne_speicher ? this.hinweis("akku", ORANGE, "Zeitweise ohne Speicher", "Der Hausverbrauch ist dann etwas ungenau.") : nothing}</section>` : nothing}
-        ${this.admin ? html`<button class="b voll" @click=${weg("energie/plaetze")}>${linie("zahn")}Quellen</button>` : nothing}</div></div>`;
+        ${this.admin ? html`<button class="b voll" @click=${weg("energie/plaetze")}>${linie("zahn")}Quellen</button><button class="b voll" @click=${weg("melden")}>${linie("ton")}Meldungen</button>` : nothing}</div></div>`;
   }
   private hinweis = (i: Symbol, f: string, a: string, b: string) => html`<div class="z">${glas(i, f, 36)}<div class="w1"><b>${a}</b><span class="mm">${b}</span></div></div>`;
   private frage(f: any) {

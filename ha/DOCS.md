@@ -14,7 +14,7 @@ Tippe in der Leiste auf „Energie“ und wähle deinen Stromzähler. Ein Froniu
 
 Den Strompreis nimmst du unter „Quellen“ direkt von Tibber, aus Home Assistant oder als festen Preis. Dann rechnet die Seite auch in Euro.
 
-Unter „Quellen“ wählst du auch große Verbraucher und übernimmst die alten Stundenwerte aus Home Assistant.
+Unter „Quellen“ wählst du auch große Verbraucher und übernimmst die alten Stundenwerte aus Home Assistant. Unter „Einstellen“, „Meldungen“ sagst du, was der Server zum Strom melden soll.
 
 ## Handys
 

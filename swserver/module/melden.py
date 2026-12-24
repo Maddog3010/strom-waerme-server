@@ -223,14 +223,14 @@ class Meldestelle:
     def _will(self, e: dict, art: str, stufe: int) -> bool:
         if not e["an"]:
             return False
-        return {"gefahr": stufe >= e["ab"], "wieder": stufe >= e["ab"], "nina": bool(e["nina"]), "regen": bool(e["regen"]), "ende": bool(e["ende"]), "erinnerung": bool(e["erinnern"])}.get(art, True)
+        return {"gefahr": stufe >= e["ab"], "wieder": stufe >= e["ab"], "nina": bool(e["nina"]), "regen": bool(e["regen"]), "ende": bool(e["ende"]), "erinnerung": bool(e["erinnern"]), "strom": bool(e["strom"])}.get(art, True)
 
     def _sende(self, art: str, stufe: int, titel: str, text: str, weil: str, jetzt: float, nr: int = 0) -> int:
         wer = [e for e in self.empfaenger() if self._will(e, art, stufe)]
         if art == "ende":                                             # nur, wer die Warnung auch bekommen hat
             da = {int(i) for m in self.sp.alle("SELECT an FROM meldung WHERE vorgang=? AND art IN ('gefahr','wieder')", nr) for i in json.loads(m["an"])}
             wer = [e for e in wer if e["id"] in da]
-        if not wer and art in ("regen", "ende", "erinnerung", "ausfall") and self.empfaenger():
+        if not wer and art in ("regen", "ende", "erinnerung", "ausfall", "strom") and self.empfaenger():
             return 0
         leise = bool(self.k.e["m_leise"])
         an = {str(e["id"]): {"name": e["name"], "stand": "leise" if leise else "offen", "text": ""} for e in wer}
@@ -255,7 +255,7 @@ class Meldestelle:
             e, m = self.sp.eine("SELECT * FROM empfaenger WHERE id=?", eid), self.sp.eine("SELECT * FROM meldung WHERE id=?", i)
             if not e or not m:
                 return
-            await self._an_handy(e, m["titel"], m["text"], m["stufe"], m["art"], m["vorgang"], f"sw-m{i}" if m["art"] == "erinnerung" else "")
+            await self._an_handy(e, m["titel"], m["text"], m["stufe"], m["art"], m["vorgang"], f"sw-m{i}" if m["art"] in ("erinnerung", "strom") else "")
         except Stoerung as err:
             stand, text = "offen", str(err)
         except Exception:  # noqa: BLE001 – ein Handy darf die anderen nicht aufhalten
@@ -291,7 +291,8 @@ class Meldestelle:
                 push = {"sound": {"name": "default", "critical": 1, "volume": 1.0}, "interruption-level": "critical"}
         d["push"] = push
         if a := self.sp.wert("melden.adresse"):
-            d.update(url=a + "/wetter", clickAction=a + "/wetter")
+            ziel = a + ("/energie" if art == "strom" else "/wetter")
+            d.update(url=ziel, clickAction=ziel)
         if nr and art in ("gefahr", "wieder", "nina") and ha.knoepfe:
             d["actions"] = [{"action": f"SW_OK_{nr}", "title": "Verstanden"}, {"action": "SW_STUMM", "title": "Heute stumm"}]
         await ha.sende(e["dienst"], {"title": titel, "message": text, "data": d})
@@ -392,7 +393,7 @@ class Meldestelle:
         self.k.melde("melden")
         return self.sp.eine("SELECT id FROM empfaenger WHERE dienst=?", dienst)["id"] or i
 
-    FELDER = {"ab": (1, 2, 3, 4), "nina": (0, 1), "regen": (0, 1), "ende": (0, 1), "erinnern": (0, 1), "kritisch": (0, 1), "an": (0, 1)}
+    FELDER = {"ab": (1, 2, 3, 4), "nina": (0, 1), "regen": (0, 1), "ende": (0, 1), "erinnern": (0, 1), "strom": (0, 1), "kritisch": (0, 1), "an": (0, 1)}
 
     def aendere(self, eid: int, d: dict) -> None:
         if not self.sp.eine("SELECT 1 FROM empfaenger WHERE id=?", eid):
@@ -440,7 +441,7 @@ class Meldestelle:
         from . import wetter
         lage = wetter.lage(self.k)
         er = [{**x, "wann": (int(w) if (w := self.faellig(x, lage, jetzt)) else 0) if lage["bereit"] and x["an"] else 0} for x in self.erinnerungen()]
-        return {"leise": e["m_leise"], "stumm": self.stumm_bis, "still": self.still(jetzt), "ruhe": {"an": e["m_ruhe_an"], "von": e["m_ruhe_von"], "bis": e["m_ruhe_bis"]}, "ab_tablet": e["m_tablet"], "empfaenger": self.empfaenger(), "erinnerungen": er, "wetter": WETTER,
+        return {"strom": self.k.stromwaechter.zeige(), "leise": e["m_leise"], "stumm": self.stumm_bis, "still": self.still(jetzt), "ruhe": {"an": e["m_ruhe_an"], "von": e["m_ruhe_von"], "bis": e["m_ruhe_bis"]}, "ab_tablet": e["m_tablet"], "empfaenger": self.empfaenger(), "erinnerungen": er, "wetter": WETTER,
                 "letzte": l, "ha": {"da": bool(ha), "stand": ha.stand() if ha else None, "knoepfe": bool(ha and ha.knoepfe)}, "alarm": self.alarm(), "wartet": [{"titel": x["titel"], "warum": x["wartet"]} for x in self.vorgaenge if x.get("wartet")],
                 "tablets": [{"name": b["name"], "offen": sum(1 for w in self.k.hoerer.values() if w == b["id"]), "zuletzt": b["zuletzt"], "verbunden": bool(b["sitzungen"])} for b in self.k.benutzer.liste() if b["rolle"] == "tablet"]}
 

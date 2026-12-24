@@ -1,5 +1,17 @@
 # Änderungen
 
+## 0.1.8
+
+- Neu: Meldung, wenn die Solaranlage nichts liefert, obwohl es seit zwei Stunden hell ist.
+- Neu: Meldung, wenn Zähler, Solaranlage oder Speicher seit einer Stunde schweigen. Nachts darf der Wechselrichter schlafen.
+- Neu: Strom übrig. Auf Wunsch sagt der Server Bescheid, mit deinem eigenen Text und höchstens zweimal am Tag.
+- Neu: Ungewöhnlicher Verbrauch. Auf Wunsch meldet der Server, wenn das Haus drei Stunden lang mehr braucht als sonst um diese Zeit.
+- Neu: Je Handy wählbar, ob es Strom-Meldungen bekommt. Was auffällt, steht auch auf den Seiten Heute und Energie.
+- Neu: Drei weitere Punkte im Fehler-Check, für Speicher, alte Werte und Strom-Meldungen.
+- Geändert: „Energie einrichten“ gehört jetzt zu den ersten Schritten.
+- Behoben: Wer eine Seite im Fehler-Check neu lud, sah nur „404“.
+- Behoben: Am kleinen Wandtablet ragte die Zeile „Heute“ bei den nächsten Tagen heraus.
+
 ## 0.1.7
 
 - Neu: Große Verbraucher. Wallbox, Waschmaschine und andere zählen einzeln, mit Anteil Sonne und Kosten. Jedes Gerät aus Home Assistant, das Strom misst, kann mitmachen.

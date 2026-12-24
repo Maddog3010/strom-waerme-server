@@ -25,6 +25,7 @@ from starter.sicherung import pruefe_datei
 from ..module import gefahren as gf
 from ..module import wetter
 from ..module.melden import in_ruhe
+from ..verbindungen.dienst import Stoerung
 
 FORM = 1
 MAX_ZEICHEN = 40_000
@@ -351,6 +352,63 @@ async def _(k, m):
     return r
 
 
+@punkt("energie.speicher", "Der Speicher zählt falsch", "Richtung, Werte, Bilanz der letzten Tage")
+async def _(k, m):
+    r, l = _energie(k)
+    if not l:
+        return r
+    zu = {"titel": "Zum Speicher", "ziel": "energie/platz/speicher"}
+    if not l["speicher"]:
+        return [*r, Glied("Speicher", "keiner gewählt", False, "einstellung", "Auf dem Platz „Speicher“ ist noch nichts. Ohne ihn zählt sein Strom als Verbrauch.", zu)]
+    offen = any(f["platz"] == "speicher" for f in k.energie.fragen())
+    s = k.energie.summe(time.time() - 7 * 86400, time.time())
+    rein, raus = s["lade_s"] + s["lade_n"], s["akku_s"] + s["akku_n"]
+    zahl = lambda v: f"{v:.1f}".replace(".", ",")  # noqa: E731
+    r += [Glied("Speicher", "liefert Werte" if l["speicher_da"] else "ohne Wert", l["speicher_da"], "geraet", "Der Speicher meldet gerade keine Leistung.", zu),
+          Glied("Richtung", "noch offen" if offen else "bekannt", not offen, "einstellung", "Auf der Seite Energie steht eine Frage: Lädt der Speicher, oder gibt er ab?", {"titel": "Zur Seite Energie", "ziel": "energie"})]
+    if max(rein, raus) < 3:
+        return [*r, Glied("Bilanz", "noch zu wenig gezählt", None)]
+    return [*r, Glied("Bilanz", f"in sieben Tagen {zahl(rein)} kWh geladen, {zahl(raus)} kWh ins Haus gegeben", raus <= rein * 1.1 + 3, "einstellung", "Der Speicher gibt mehr ab, als er lädt. Wahrscheinlich ist die Richtung vertauscht oder ein falscher Sensor gewählt.", zu),
+            Glied("Verluste", "üblich" if raus >= rein * .5 else "hoch, oder der Speicher speist ins Netz ein", True if raus >= rein * .5 else None)]
+
+
+@punkt("energie.alt", "Alte Werte fehlen", "Statistik in Home Assistant, Übernahme")
+async def _(k, m):
+    zu, u = {"titel": "Zu den alten Werten", "ziel": "energie/alt"}, k.uebernahme
+    s, ha = u.stand(), k.verb.ha
+    r = [Glied("Home Assistant", "ist verbunden" if ha and ha.leitung else "ist nicht verbunden", bool(ha and ha.leitung), "geraet", "Die alten Werte liegen in Home Assistant. Verbinde es zuerst.", {"titel": "Zu den Verbindungen", "ziel": "verbindungen"})]
+    if ha and ha.leitung:
+        try:
+            n = sum(x["summe"] and x["klasse"] == "energy" for x in (await u._statistiken()).values())
+            r.append(Glied("Statistik", anzahl(n, "Sensor mit Stundenwerten", "Sensoren mit Stundenwerten") if n else "keine Stundenwerte in kWh", n > 0, "geraet", "Home Assistant hebt nur Sensoren auf, die als Zähler gekennzeichnet sind.", zu))
+        except Stoerung as err:
+            r.append(Glied("Statistik", str(err), False, "geraet", "Home Assistant gibt die Statistik nicht heraus. Ist dort der Recorder abgeschaltet?", zu))
+    if s["lauf"]["art"] == "fehler":
+        r.append(Glied("Letzter Versuch", s["lauf"]["text"], False, "einstellung", s["lauf"]["text"], zu))
+    if not s["da"]:
+        return [*r, Glied("Übernommen", "noch nichts", False, "einstellung", "Es sind noch keine alten Werte übernommen.", zu)]
+    n = k.sp.eine("SELECT COUNT(*) n FROM energie WHERE art&4!=0")["n"] * 900 / max(900, s["da"]["bis"] - s["da"]["von"])
+    return [*r, Glied("Übernommen", f"{(s['da']['bis'] - s['da']['von']) // 86400} Tage", True), Glied("Lücken", f"{n * 100:.0f} % der Zeit sind belegt", n > .95, "geraet", "Home Assistant hat für einen Teil der Zeit keine Werte. Dort lief es nicht, oder der Sensor fehlte.", zu)]
+
+
+@punkt("energie.melden", "Eine Strom-Meldung bleibt aus", "Schalter, Handys, Grenzen")
+async def _(k, m):
+    r, l = _energie(k)
+    if not l:
+        return r
+    z, e = k.stromwaechter.zeige(), k.meldestelle.empfaenger()
+    namen = {"anlage": "Anlage liefert nichts", "quellen": "Quelle schweigt", "uebrig": "Strom übrig", "mehr": "ungewöhnlicher Verbrauch"}
+    an = [t for a, t in namen.items() if z[a]]
+    r = [r[0], *_an(k), Glied("Schalter", ", ".join(an) if an else "alle aus", bool(an), "einstellung", "Alle Strom-Meldungen sind ausgeschaltet.", ZU_MELDEN),
+         Glied("Empfänger", "mindestens ein Handy will sie" if any(x["an"] and x["strom"] for x in e) else "kein Handy will sie", any(x["an"] and x["strom"] for x in e), "einstellung", "Schalte „Strom“ bei einem Handy ein.", ZU_MELDEN)]
+    if z["anlage"] and z["dach"]:
+        r.append(Glied("Sonnenstand", "Ort ist bekannt" if z["ort"] else "Ort fehlt", z["ort"], "einstellung", "Ohne deinen Ort weiß der Server nicht, wann es hell ist. Richte dafür das Wetter ein.", {"titel": "Wetter einrichten", "ziel": "wetter"}))
+    if z["mehr"]:
+        r.append(Glied("Vergleich", f"{z['tage']} von {z['braucht']} nötigen Tagen da", True if z["tage"] >= z["braucht"] else None))
+    gilt = [x for x in k.stromwaechter.stand.values() if x["text"]]
+    return [*r, Glied("Gerade", ("eine Auffälligkeit" if len(gilt) == 1 else f"{len(gilt)} Auffälligkeiten") if gilt else "nichts auffällig, dann bleibt es still", True)]
+
+
 @punkt("energie.wer", "Ein Verbraucher zählt nicht", "Leistung, Zählerstand, Gerät")
 async def _(k, m):
     l, zu = k.verbraucher.zeige(), {"titel": "Zu den Verbrauchern", "ziel": "energie/verbraucher"}
@@ -439,7 +497,7 @@ async def _(k, m):
 @punkt("melden.viele", "Zu viele Meldungen", "Zählung, Stufe, Grenzen")
 async def _(k, m):
     l = [x for x in _letzte(k) if x["an"]]
-    art = {"gefahr": "Warnungen", "wieder": "Wiederholungen", "nina": "NINA", "regen": "Regen", "ende": "Entwarnungen", "erinnerung": "Erinnerungen", "ausfall": "Ausfälle"}
+    art = {"gefahr": "Warnungen", "wieder": "Wiederholungen", "nina": "NINA", "regen": "Regen", "ende": "Entwarnungen", "erinnerung": "Erinnerungen", "strom": "Strom", "ausfall": "Ausfälle"}
     z = {a: sum(x["art"] == a for x in l) for a in art}
     return [Glied("Sieben Tage", ", ".join(f"{n} {art[a]}" for a, n in z.items() if n) or "keine Meldung", len(l) <= 21, "einstellung", "Das sind mehr als drei am Tag. Höhere Stufe, höhere Grenzen oder weniger Arten machen es ruhiger.", ZU_MELDEN),
             Glied("Stufe", ", ".join(f"ab {e['ab']}" for e in k.meldestelle.empfaenger() if e["an"]) or "kein Handy ausgewählt", all(e["ab"] > 1 for e in k.meldestelle.empfaenger() if e["an"]), "einstellung", "Ein Handy meldet schon ab Stufe 1. Ab Stufe 2 wird es ruhiger.", ZU_MELDEN)]

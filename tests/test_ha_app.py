@@ -93,7 +93,7 @@ async def test_updates_kommen_ueber_ha(ha_c, tmp_path):
 
 async def test_erste_schritte(an, n):  # noqa: F811
     s = (await an.ruf("uebersicht"))["schritte"]
-    assert [x["id"] for x in s if not x["fertig"]] == ["wetter", "ha", "handy", "laut"]
+    assert [x["id"] for x in s if not x["fertig"]] == ["wetter", "energie", "ha", "handy", "laut"]
     await dwd_an(an)
     assert (await an.ruf("uebersicht"))["schritte"][0]["fertig"]
     await an.ruf("schritte/weg", {})

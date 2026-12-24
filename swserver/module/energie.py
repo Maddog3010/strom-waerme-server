@@ -422,7 +422,7 @@ class Energie:
         g, v = self._geld(w), self.k.verbraucher
         heute = {**{f: round(w[f], 2) for f in ("erz", "last", "bezug", "ein")}, "selbst": round(100 * min(1, (w["direkt"] + w["akku_s"]) / w["last"])) if w["last"] > .01 else 0, "kosten": g["kosten"] if g and g["offen"] < .1 else None}
         an = sorted(({"id": x["id"], "name": x["name"], "bild": bild(x["name"]), "watt": round(v.jetzt[x["id"]])} for x in v.liste() if (v.jetzt.get(x["id"]) or 0) >= 10), key=lambda x: -x["watt"])
-        return {"bereit": True, "heute": heute, "an": an, "preis": self.preise.lage(), "da": t is not None, "satz": satz(j, t), "fehlt": fehlt, "reserve": j["reserve"], "fragen": self.fragen(), "hat_solar": j["hat_solar"] or j["module"] > 0, "hat_speicher": j["speicher"], "ladung": round(j["ladung"]) if j["ladung"] is not None else None,
+        return {"bereit": True, "auffaellig": self.k.stromwaechter.lage(), "heute": heute, "an": an, "preis": self.preise.lage(), "da": t is not None, "satz": satz(j, t), "fehlt": fehlt, "reserve": j["reserve"], "fragen": self.fragen(), "hat_solar": j["hat_solar"] or j["module"] > 0, "hat_speicher": j["speicher"], "ladung": round(j["ladung"]) if j["ladung"] is not None else None,
                 "jetzt": {"netz": round(j["netz"]) if j["netz"] is not None else None, "erz": round(j["solar"] + j["module"]) if j["solar"] is not None else None, "last": round(t["last"]) if t else None, "aus": round(j["aus"]), "ein": round(j["ein"]), "akku": round(j["aus"] - j["ein"] - j["module"])}}
 
 

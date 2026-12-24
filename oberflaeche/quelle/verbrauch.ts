@@ -19,13 +19,17 @@ export function wohinKarte(w: any, admin: boolean, ohne: boolean) {
 }
 export const geradeAn = (l: any) => l.an.length ? html`<section class="k"><h2>Gerade an</h2>${l.an.slice(0, 5).map((x: any) => html`<div class="z">${symbol(x.bild, 36)}<b class="w1">${x.name}</b><b>${kw(x.watt)}</b></div>`)}</section>` : nothing;
 
+/** Was dem Server gerade auffällt. Steht auch da, wenn kein Handy es wissen will. */
+const AUFFALL: Record<string, [Symbol, string]> = { anlage: ["sonne", ORANGE], uebrig: ["blitz", AKKU], mehr: ["haus", ORANGE], quellen: ["link", ORANGE] };
+export const auffaellig = (l: any) => l.auffaellig?.length ? html`<section class="k auffall" role="status">${l.auffaellig.map((x: any) => html`<div class="z">${glas(AUFFALL[x.art][0], AUFFALL[x.art][1], 40)}<div class="w1"><b>${x.titel}</b><span class="mm">${x.text}</span></div></div>`)}</section>` : nothing;
+
 // ---------------------------------------------------------------- Karten
 const heuteReihe = (l: any) => { const h = l.heute, feld = (t: string, v: string) => html`<div><b>${v}</b><span class="mm">${t}</span></div>`; return html`<div class="heutewerte">${l.hat_solar ? feld("erzeugt", kwh(h.erz)) : nothing}${feld("verbraucht", kwh(h.last))}${l.hat_solar ? feld("selbst versorgt", `${h.selbst} %`) : feld("vom Netz", kwh(h.bezug))}${h.kosten != null ? feld("fürs Netz", euro(h.kosten)) : nothing}</div>`; };
-export const energieKarte = (e: any) => e?.bereit ? html`<a class="blank" href="/energie" @click=${weg("energie")}>${fluss(e.lage, "Energie", heuteReihe(e.lage))}</a>` : nothing;
+export const energieKarte = (e: any) => e?.bereit ? html`${auffaellig(e.lage)}<a class="blank" href="/energie" @click=${weg("energie")}>${fluss(e.lage, "Energie", heuteReihe(e.lage))}</a>` : nothing;
 export function wandEnergie(e: any) {
   if (!e?.bereit) return nothing;
   const l = e.lage, j = l.jetzt, feld = (i: Symbol, f: string, w: number | null, t: string) => html`<div>${glas(i, f, 40)}<b>${w != null ? kw(w) : "–"}</b><span class="mm">${t}</span></div>`;
-  return html`<a class="k wandenergie" href="/energie" @click=${weg("energie")}><p class="satz">${l.satz}</p><div class="vier">${l.hat_solar ? feld("sonne", j.erz ? SONNE : GRAU, j.erz, "Sonne") : nothing}${l.hat_speicher ? feld("akku", AKKU, j.akku, l.ladung != null ? `${j.akku < -30 ? "lädt, " : j.akku > 30 ? "gibt, " : ""}${l.ladung} %` : "Speicher") : nothing}${feld("haus", TUERKIS, j.last, "Haus")}${feld("link", (j.netz ?? 0) < 0 ? EIN : NETZ, j.netz, (j.netz ?? 0) < -30 ? "ins Netz" : "vom Netz")}</div>${heuteReihe(l)}</a>`;
+  return html`<a class="k wandenergie" href="/energie" @click=${weg("energie")}><p class="satz">${l.auffaellig?.find((x: any) => x.art !== "uebrig")?.text ?? l.satz}</p><div class="vier">${l.hat_solar ? feld("sonne", j.erz ? SONNE : GRAU, j.erz, "Sonne") : nothing}${l.hat_speicher ? feld("akku", AKKU, j.akku, l.ladung != null ? `${j.akku < -30 ? "lädt, " : j.akku > 30 ? "gibt, " : ""}${l.ladung} %` : "Speicher") : nothing}${feld("haus", TUERKIS, j.last, "Haus")}${feld("link", (j.netz ?? 0) < 0 ? EIN : NETZ, j.netz, (j.netz ?? 0) < -30 ? "ins Netz" : "vom Netz")}</div>${heuteReihe(l)}</a>`;
 }
 
 // ---------------------------------------------------------------- Verbraucher wählen

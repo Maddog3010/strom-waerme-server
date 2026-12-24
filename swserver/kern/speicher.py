@@ -52,6 +52,9 @@ SCHRITTE = [
     CREATE TABLE verbrauch(zeit INTEGER NOT NULL, wer INTEGER NOT NULL, kwh REAL NOT NULL, art INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(zeit, wer)) WITHOUT ROWID;
     CREATE TABLE energie_jahr(jahr INTEGER PRIMARY KEY, erz REAL NOT NULL, bezug REAL NOT NULL, ein REAL NOT NULL);
     """,
+    """
+    ALTER TABLE empfaenger ADD COLUMN strom INTEGER NOT NULL DEFAULT 1;
+    """,
 ]
 
 

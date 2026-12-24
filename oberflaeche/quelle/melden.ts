@@ -9,7 +9,7 @@ import type { Symbol } from "./symbole.js";
 const GRUEN = "#34d399", BLAU = "#60a5fa", ROT = "#f87171", GRAU = "#94a3b8", LILA = "#c084fc", TUERKIS = "#2dd4bf", GELB = "#fbbf24";
 const z = (v: number, n = 0) => v.toLocaleString("de", { maximumFractionDigits: n, minimumFractionDigits: n }).replace("-", "−");
 const EBILD: Record<string, [Symbol, string]> = { sturm: ["wind", BLAU], regen: ["regen", BLAU], frost: ["schnee", "#7dd3fc"], hitze: ["sonne", GELB] };
-const MBILD: Record<string, Symbol> = { gefahr: "wind", wieder: "uhr", nina: "schild", regen: "regen", ende: "ok", erinnerung: "uhr", ausfall: "wolke" };
+const MBILD: Record<string, Symbol> = { gefahr: "wind", wieder: "uhr", nina: "schild", regen: "regen", ende: "ok", erinnerung: "uhr", ausfall: "wolke", strom: "blitz" };
 const stufen = (nie = false): [string, string][] => [...(nie ? [["0", "nie"] as [string, string]] : []), ...[1, 2, 3, 4].map((n) => [String(n), `ab Stufe ${n}`] as [string, string])];
 const zeiten = Array.from({ length: 48 }, (_, i) => { const t = `${String(i >> 1).padStart(2, "0")}:${i % 2 ? "30" : "00"}`; return [t, `${t} Uhr`] as [string, string]; });
 const mitZeit = (v: string) => zeiten.some(([a]) => a === v) ? zeiten : [...zeiten, [v, `${v} Uhr`] as [string, string]].sort();
@@ -36,7 +36,7 @@ class Melden extends Seite {
       <section class="k"><h2>Ruhe</h2>${schalter("Ruhezeit", "Unwetter ab Stufe 3 kommen trotzdem", d.ruhe.an, (v) => this.e({ m_ruhe_an: v }), fest, true)}
         ${d.ruhe.an ? html`${auswahl("Von", d.ruhe.von, mitZeit(d.ruhe.von), (v) => this.e({ m_ruhe_von: v }), fest)}${auswahl("Bis", d.ruhe.bis, mitZeit(d.ruhe.bis), (v) => this.e({ m_ruhe_bis: v }), fest)}` : nothing}
         ${schalter("Heute stumm", d.stumm ? "bis Mitternacht, Unwetter kommen trotzdem" : "gilt bis Mitternacht", !!d.stumm, (v) => this.mach("stumm", { an: v }, undefined, v ? "Heute stumm" : "Wieder an"), this.tut)}</section></div>
-      <div class="stapel">${this.erinnerungen(d, fest)}${this.admin ? this.probealarm() : nothing}
+      <div class="stapel">${this.erinnerungen(d, fest)}${this.strom(d.strom, fest)}${this.admin ? this.probealarm() : nothing}
       <section class="k"><h2>${d.leise ? "Das hätte er gemeldet" : "Gemeldet"}</h2>
         ${d.wartet.map((w: any) => zeile("uhr", GELB, w.titel, w.warum === "ruhe" ? "wartet bis nach der Ruhezeit" : "wartet, weil heute stumm ist"))}
         ${d.letzte.length ? d.letzte.slice(0, 15).map((m: any) => html`<details class="z meldung"><summary>${glas(MBILD[m.art] ?? "ton", ["gefahr", "wieder", "nina"].includes(m.art) ? STUFE[m.stufe][1] : BLAU, 36)}<div class="w1"><b>${m.titel}</b><span class="mm">${wann(m.zeit)} · ${this.an(m)}</span></div></summary>
@@ -54,12 +54,12 @@ class Melden extends Seite {
   }
   private handy(x: any, fest: boolean) {
     const s = (d: object) => this.mach("empfaenger/" + x.id, d, "PUT");
-    const mit = [x.nina && "NINA", x.regen && "Regen", x.erinnern && "Erinnerungen", x.ende && "Entwarnung"].filter(Boolean).join(", ");
+    const mit = [x.nina && "NINA", x.regen && "Regen", x.erinnern && "Erinnerungen", x.strom && "Strom", x.ende && "Entwarnung"].filter(Boolean).join(", ");
     return html`<details class="z meldung"><summary>${glas("handy", x.an ? TUERKIS : GRAU, 40)}<div class="w1"><b>${x.name}</b><span class="mm">${x.an ? `ab Stufe ${x.ab}${mit ? ", dazu " + mit : ""}` : "ausgeschaltet"}</span></div>${linie("zahn")}</summary>
       <div style="padding:8px 0 4px">${schalter("Bekommt Meldungen", "", !!x.an, (v) => s({ an: +v }), fest, true)}
       ${x.an ? html`${auswahl("Wetterwarnungen", String(x.ab), stufen(), (v) => s({ ab: +v }), fest)}
         ${schalter("Bevölkerungsschutz", "NINA: Gefahrstoffe, Trinkwasser, Stromausfall", !!x.nina, (v) => s({ nina: +v }), fest)}${schalter("Erinnerungen", "Markise, Wäsche und was du anlegst", !!x.erinnern, (v) => s({ erinnern: +v }), fest)}
-        ${schalter("Wenn es anfängt zu regnen", "", !!x.regen, (v) => s({ regen: +v }), fest)}${schalter("Entwarnung", "wenn eine Warnung vorbei ist", !!x.ende, (v) => s({ ende: +v }), fest)}
+        ${schalter("Strom", "Anlage, Verbrauch, Strom übrig", !!x.strom, (v) => s({ strom: +v }), fest)}${schalter("Wenn es anfängt zu regnen", "", !!x.regen, (v) => s({ regen: +v }), fest)}${schalter("Entwarnung", "wenn eine Warnung vorbei ist", !!x.ende, (v) => s({ ende: +v }), fest)}
         ${schalter("Laut trotz „Nicht stören“", "nur iPhone, ab Stufe 3", !!x.kritisch, (v) => s({ kritisch: +v }), fest)}` : nothing}
       ${this.admin ? html`<div class="r um" style="margin-top:10px"><button class="b" ?disabled=${this.tut} @click=${() => this.mach(`empfaenger/${x.id}/test`, {}, undefined, "An Home Assistant übergeben. Schau aufs Handy.")}>Test senden</button><button class="b rot" ?disabled=${this.tut} @click=${async () => { if (await frage(`${x.name} entfernen?`, "Dieses Handy bekommt dann nichts mehr.", "Entfernen", { rot: true })) this.mach("empfaenger/" + x.id, undefined, "DELETE", "Entfernt"); }}>Entfernen</button></div>` : nothing}</div></details>`;
   }
@@ -89,6 +89,17 @@ class Melden extends Seite {
     const s = (y: object) => this.mach("erinnerungen/" + x.id, y, "PUT");
     return html`<div style="padding:8px 0 4px">${schalter("Eingeschaltet", "", !!x.an, (v) => s({ an: +v }), fest, true)}${this.regler(x, d, s, fest)}
       <div class="r um" style="margin-top:10px"><button class="b rot" ?disabled=${fest} @click=${() => this.mach("erinnerungen/" + x.id, undefined, "DELETE", "Gelöscht")}>Löschen</button></div></div>`;
+  }
+  private strom(s: any, fest: boolean) {
+    if (!s.bereit) return nothing;
+    const watt = (l: number[], w: number): [string, string][] => [...new Set([...l, w])].sort((a, b) => a - b).map((v) => [String(v), v >= 1000 ? `${z(v / 1000, 1)} kW` : `${v} W`]);
+    return html`<section class="k"><h2>Strom</h2><p class="m">Jedes meldet sich einmal, bis es vorbei ist.</p>
+      ${s.dach ? html`${schalter("Anlage liefert nichts", s.ort ? "wenn es seit zwei Stunden hell genug ist" : "braucht deinen Ort, richte dafür das Wetter ein", s.anlage, (v) => this.e({ s_anlage: v }), fest, true)}` : nothing}
+      ${schalter("Eine Quelle schweigt", "Zähler, Solaranlage oder Speicher, nach einer Stunde", s.quellen, (v) => this.e({ s_quellen: v }), fest, !s.dach)}
+      ${s.solar ? html`${schalter("Strom übrig", "höchstens zweimal am Tag", s.uebrig, (v) => this.e({ s_uebrig: v }), fest)}${s.uebrig ? html`${auswahl("Ab", String(s.uebrig_watt), watt([500, 1000, 1500, 2000, 3000, 4000, 6000], s.uebrig_watt), (v) => this.e({ s_uebrig_watt: +v }), fest)}
+        <label class="feld" style="padding:4px 0 12px">Was dann zu tun ist<input maxlength="80" .value=${s.uebrig_text} ?disabled=${fest} placeholder="Gute Zeit für die Waschmaschine." @change=${(e: any) => this.e({ s_uebrig_text: e.target.value.trim().replace(/\s+/g, " ") })}></label>` : nothing}` : nothing}
+      ${schalter("Ungewöhnlicher Verbrauch", s.tage >= s.braucht ? "drei Stunden lang mehr als sonst um diese Zeit" : `lernt noch, ${s.tage} von ${s.braucht} Tagen`, s.mehr, (v) => this.e({ s_mehr: v }), fest)}
+      ${s.mehr ? html`${auswahl("Mehr als sonst, ab", String(s.mehr_watt), watt([200, 300, 500, 800, 1200, 2000], s.mehr_watt), (v) => this.e({ s_mehr_watt: +v }), fest)}<p class="mm">Geräte, die du unter „Verbraucher“ gewählt hast, zählen hier nicht mit. Ein ladendes Auto löst also nichts aus.</p>` : nothing}</section>`;
   }
   private probealarm() {
     return html`<section class="k"><h2>Probealarm</h2><p class="m">Geht an alle Handys, die diese Stufe wollen, und ans Wandtablet. Auch im leisen Betrieb.</p>
