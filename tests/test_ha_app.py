@@ -143,3 +143,10 @@ def test_start_ohne_root(tmp_path, monkeypatch):
     start.haupt()
     os.umask(alt)
     assert los == [["-m", "starter"]]
+
+
+def test_docker_bekommt_alle_dateien():
+    """.dockerignore sperrt alles und erlaubt einzeln. Was das Dockerfile kopiert, muss dort stehen."""
+    erlaubt = {z[1:].strip() for z in (wz.WURZEL / ".dockerignore").read_text().splitlines() if z.startswith("!")}
+    for z in re.findall(r"^(?:COPY|ADD) (\S+) ", (wz.WURZEL / "Dockerfile").read_text(), re.M):
+        assert z in erlaubt, z
