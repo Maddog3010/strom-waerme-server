@@ -67,13 +67,13 @@ class Preise:
             if t and (id(t), t.nummer) != self._gesehen:
                 with self.sp.db:
                     self.sp.db.execute("BEGIN")
-                    self.sp.db.executemany("INSERT INTO preis(zeit, ct) VALUES(?,?) ON CONFLICT(zeit) DO UPDATE SET ct=excluded.ct", list(t.preise.items()))
+                    self.sp.db.executemany("INSERT INTO preis(zeit, ct) VALUES(?,?) ON CONFLICT(zeit) DO UPDATE SET ct=excluded.ct, art=0", list(t.preise.items()))
                 self._gesehen = (id(t), t.nummer)
                 self.k.energie.vergiss()
         elif q == "geraet" and (c := self.aus_geraet()) is not None:
             v = int(jetzt // VIERTEL * VIERTEL)
             if (v, c) != self._zuletzt:                   # der letzte Wert der Viertelstunde zählt, zum Wechsel hinkt er oft kurz nach
-                self.sp.tu("INSERT INTO preis(zeit, ct) VALUES(?,?) ON CONFLICT(zeit) DO UPDATE SET ct=excluded.ct", v, c)
+                self.sp.tu("INSERT INTO preis(zeit, ct) VALUES(?,?) ON CONFLICT(zeit) DO UPDATE SET ct=excluded.ct, art=0", v, c)
                 self._zuletzt = (v, c)
 
     def quelle_gewechselt(self) -> None:

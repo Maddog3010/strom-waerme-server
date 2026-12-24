@@ -351,6 +351,19 @@ async def _(k, m):
     return r
 
 
+@punkt("energie.wer", "Ein Verbraucher zählt nicht", "Leistung, Zählerstand, Gerät")
+async def _(k, m):
+    l, zu = k.verbraucher.zeige(), {"titel": "Zu den Verbrauchern", "ziel": "energie/verbraucher"}
+    if not l:
+        return [Glied("Verbraucher", "keine eingerichtet", False, "einstellung", "Es ist noch kein Verbraucher ausgewählt.", zu)]
+    was = {"weg": "Das Gerät ist abgewählt oder in Home Assistant verschwunden. Nimm es dort wieder dazu, dann zählt es weiter.", "getrennt": "Home Assistant ist nicht verbunden. Kommt es zurück, hilft der Zählerstand des Geräts.", "still": "Das Gerät meldet gerade weder Leistung noch Zählerstand."}
+    r = [Glied(f"Verbraucher {n}", (f"{x['watt']} W" if x["watt"] is not None else f"Zählerstand {x['kwh']} kWh") if x["stand"] == "ok" else "ohne Wert", x["stand"] == "ok", "geraet", was.get(x["stand"], ""), zu) for n, x in enumerate(l[:12], 1)]
+    t = k.energie.tag()
+    summe = sum(x["kwh"] for x in t["wohin"]["liste"])
+    zuviel = summe > t["summe"]["last"] * 1.05 + .1
+    return [*r, Glied("Summe heute", f"{summe:.1f} von {t['summe']['last']:.1f} kWh im Haus".replace(".", ","), not zuviel, "einstellung", "Die Verbraucher zählen zusammen mehr als das ganze Haus. Vielleicht misst ein Gerät ein anderes mit, oder ein Sensor ist falsch gewählt.", zu)]
+
+
 # ---------------------------------------------------------------- Meldungen. Namen von Handys stehen hier nie.
 ZU_MELDEN = {"titel": "Zu den Meldungen", "ziel": "melden"}
 

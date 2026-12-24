@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.1.7
+
+- Neu: Große Verbraucher. Wallbox, Waschmaschine und andere zählen einzeln, mit Anteil Sonne und Kosten. Jedes Gerät aus Home Assistant, das Strom misst, kann mitmachen.
+- Neu: Alte Werte. Der Server übernimmt die Stundenwerte aus Home Assistant. Du siehst das Ergebnis, bevor etwas gespeichert wird, und kannst es wieder entfernen.
+- Neu: Jahre davor. Trage Summen von deinen Abrechnungen ein. Die neue Ansicht „Alle“ zeigt jedes Jahr nebeneinander.
+- Neu: Energie auf der Seite Heute und am Wandtablet.
+- Neu: Der Fehler-Check prüft, ob ein Verbraucher zählt.
+
 ## 0.1.6
 
 - Neu: Woche, Monat und Jahr. Mit Vergleich bis zum gleichen Tag im Zeitraum davor. Ein Tipp auf einen Balken öffnet den Tag oder Monat.

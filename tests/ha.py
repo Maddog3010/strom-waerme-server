@@ -28,6 +28,28 @@ class HA:
         self.post, self.admin, self.knopf_id, self.dienst_fehler = [], True, 0, ""
         self.dienste = {"notify": {"mobile_app_iphone_von_joerg": {}, "mobile_app_pixel_9": {}, "persistent_notification": {}, "notify": {}}, "light": {"turn_on": {}}}
 
+        self.statistik, self.prefs = None, None
+
+    def stat(self, d):
+        """Zeilen wie in Home Assistant: Millisekunden, je Stunde oder Monat, nur wo es Werte gibt."""
+        import datetime as dt
+        z = lambda x: dt.datetime.fromisoformat(x).timestamp()  # noqa: E731
+        a, b, r = z(d["start_time"]), z(d["end_time"]) if "end_time" in d else 9e12, {}
+        for i in d["statistic_ids"]:
+            x = self.statistik.get(i) or {}
+            for feld in d["types"]:
+                l = [(t, v) for t, v in sorted((x.get(feld) or {}).items()) if a <= t < b]
+                if d["period"] == "month":
+                    m = {}
+                    for t, v in l:
+                        n = dt.datetime.fromtimestamp(t, dt.timezone.utc)
+                        k = dt.datetime(n.year, n.month, 1, tzinfo=dt.timezone.utc).timestamp()
+                        m[k] = m.get(k, 0) + v
+                    l = list(m.items())
+                if l:
+                    r[i] = [{"start": int(t * 1000), "end": int(t * 1000) + 3600000, feld: v} for t, v in l]
+        return r
+
     async def geh(self, req):
         ws = web.WebSocketResponse()
         await ws.prepare(req)
@@ -58,6 +80,18 @@ class HA:
                 r = [{"domain": b, "name": c} for _, b, c in self.namen]
             elif t == "get_states":
                 r = [x["_z"] for x in self.ent if not x["disabled_by"]] + [{"entity_id": "sensor.yaml_wert", "state": "7", "attributes": {"friendly_name": "Nur YAML"}}]
+            elif t in ("energy/get_prefs", "recorder/list_statistic_ids", "recorder/statistics_during_period") and self.statistik is None:
+                await ws.send_json({"id": i, "type": "result", "success": False, "error": {"code": "unknown_command", "message": "Unknown command."}})
+                continue
+            elif t == "energy/get_prefs":
+                if self.prefs is None:
+                    await ws.send_json({"id": i, "type": "result", "success": False, "error": {"code": "not_found", "message": "No prefs"}})
+                    continue
+                r = self.prefs
+            elif t == "recorder/list_statistic_ids":
+                r = [{"statistic_id": a, "name": None, "has_sum": "change" in x, "mean_type": 0 if "change" in x else 1, "unit_class": x["klasse"], "statistics_unit_of_measurement": x["einheit"], "source": "recorder"} for a, x in self.statistik.items()]
+            elif t == "recorder/statistics_during_period":
+                r = self.stat(d)
             elif t == "get_services":
                 r = self.dienste
             elif t == "call_service":

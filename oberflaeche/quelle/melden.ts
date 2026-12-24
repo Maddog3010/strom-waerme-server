@@ -4,6 +4,7 @@ import { wann } from "./kern.js";
 import { zuHa } from "./verbindungen.js";
 import { STUFE, FARBE, meldungen } from "./wetter.js";
 import { siebenTage, uhr, zweiStunden } from "./diagramm.js";
+import { wandEnergie } from "./verbrauch.js";
 import type { Symbol } from "./symbole.js";
 const GRUEN = "#34d399", BLAU = "#60a5fa", ROT = "#f87171", GRAU = "#94a3b8", LILA = "#c084fc", TUERKIS = "#2dd4bf", GELB = "#fbbf24";
 const z = (v: number, n = 0) => v.toLocaleString("de", { maximumFractionDigits: n, minimumFractionDigits: n }).replace("-", "−");
@@ -115,7 +116,7 @@ class Wand extends Seite {
   constructor() { super(); this.jetzt = new Date(); }
   connectedCallback() { super.connectedCallback(); this.uhr = window.setInterval(() => { const n = new Date(); if (n.getMinutes() !== this.jetzt.getMinutes()) { this.jetzt = n; if (n.getMinutes() % 5 === 0) this.lade(); } }, 1000); }
   disconnectedCallback() { super.disconnectedCallback(); clearInterval(this.uhr); }
-  async hole() { return ruf("module/wetter"); }
+  async hole() { return { ...(await ruf("module/wetter")), e: await ruf("module/energie") }; }
   inhalt() {
     const l = this.d.lage, t = this.jetzt;
     if (!l.bereit) return html`<section class="k schmal"><h3>Noch nichts eingerichtet</h3><p class="m">Ein Admin muss zuerst das Wetter einrichten.</p></section>`;
@@ -124,7 +125,8 @@ class Wand extends Seite {
     return html`<div class="wand"><section class="k held"><div class="w1"><div class="r sp"><div><p class="gross">${t.toLocaleTimeString("de", { hour: "2-digit", minute: "2-digit" })}</p><p class="m">${t.toLocaleDateString("de", { weekday: "long", day: "numeric", month: "long" })}</p></div>
           <div class="r"><div style="text-align:right"><p class="gross">${w.temp ? `${z(w.temp.wert, 1)} °C` : "–"}</p><p class="m">${l.text}</p></div>${glas(l.bild as Symbol, FARBE[l.bild] ?? BLAU, 76)}</div></div>${l.satz ? html`<p class="satz">${l.satz}</p>` : nothing}</div></section>
       <div class="stapel rechts">${warn === nothing ? html`<section class="k"><div class="r">${glas("ok", GRUEN, 46)}<div class="w1"><b>Keine Warnung</b><span class="mm">geprüft ${wann(Math.min(...l.quellen.map((q: any) => q.zeit)))}</span></div></div></section>` : warn}
-        <section class="k werte">${w.boeen ? feld("wind", BLAU, "Böen", `${z(w.boeen.wert)} km/h`) : nothing}${w.feuchte ? feld("tropfen", TUERKIS, "Luftfeuchte", `${z(w.feuchte.wert)} %`) : nothing}${w.regenrate ? feld("regen", BLAU, "Regen", `${z(w.regenrate.wert, 1)} mm/h`) : nothing}${w.druck ? feld("kreis", LILA, "Luftdruck", `${z(w.druck.wert)} hPa`) : nothing}</section>
+        ${wandEnergie(this.d.e)}
+        <section class="k werte ${this.d.e.bereit ? "schmaler" : ""}">${w.boeen ? feld("wind", BLAU, "Böen", `${z(w.boeen.wert)} km/h`) : nothing}${w.feuchte ? feld("tropfen", TUERKIS, "Luftfeuchte", `${z(w.feuchte.wert)} %`) : nothing}${w.regenrate ? feld("regen", BLAU, "Regen", `${z(w.regenrate.wert, 1)} mm/h`) : nothing}${w.druck ? feld("kreis", LILA, "Luftdruck", `${z(w.druck.wert)} hPa`) : nothing}</section>
         <button class="b" aria-pressed=${!!g} ?disabled=${this.tut} @click=${() => this.tue(async () => { await ruf("melden/stumm", { an: !g }); await this.lade(); }, g ? "Meldungen sind wieder an" : "Heute stumm. Unwetter kommen trotzdem.")}>${linie("ton")}${g ? "Heute stumm, wieder anschalten" : "Heute stumm"}</button></div>
       <div class="unten2">${siebenTage(l.tage.slice(0, 5))}${zweiStunden(l.regen)}</div></div>`;
   }

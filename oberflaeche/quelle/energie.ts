@@ -3,23 +3,24 @@ import { LitElement, svg } from "lit";
 import { Seite, html, nothing, glas, linie, weg, geh, ruf } from "./basis.js";
 import { platzKarte } from "./wetter.js";
 import { uhr } from "./diagramm.js";
+import { geradeAn, wohinKarte } from "./verbrauch.js";
 import type { Symbol } from "./symbole.js";
 const SONNE = "#fbbf24", AKKU = "#34d399", NETZ = "#a78bfa", EIN = "#60a5fa", GRAU = "#94a3b8", TUERKIS = "#2dd4bf", ORANGE = "#fb923c";
-const z = (v: number, n = 1) => v.toLocaleString("de", { minimumFractionDigits: n, maximumFractionDigits: n }).replace("-", "−");
-const kw = (w: number) => Math.abs(w) < 950 ? `${Math.round(Math.abs(w) / 10) * 10} W` : `${z(Math.abs(w) / 1000)} kW`;
-const kwh = (v: number) => `${z(v, v >= 100 ? 0 : 1)} kWh`;
-const euro = (v: number) => v.toLocaleString("de", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace("-", "−") + " €";
+export const z = (v: number, n = 1) => v.toLocaleString("de", { minimumFractionDigits: n, maximumFractionDigits: n }).replace("-", "−");
+export const kw = (w: number) => Math.abs(w) < 950 ? `${Math.round(Math.abs(w) / 10) * 10} W` : `${z(Math.abs(w) / 1000)} kW`;
+export const kwh = (v: number) => `${z(v, v >= 100 ? 0 : 1)} kWh`;
+export const euro = (v: number) => v.toLocaleString("de", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace("-", "−") + " €";
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const tagVon = (ab: string) => new Date(ab + "T12:00");
-type Art = "tag" | "woche" | "monat" | "jahr";
+type Art = "tag" | "woche" | "monat" | "jahr" | "alle";
 
 // ---------------------------------------------------------------- Jetzt
-function fluss(l: any) {
+export function fluss(l: any, titel = "Jetzt", unten: unknown = nothing) {
   const j = l.jetzt, an = (w: number | null) => w != null && Math.abs(w) >= 30;
   const knoten = (x: number, y: number, i: Symbol, f: string, t: string, u: string) => html`<div class="kn" style="left:${x}%;top:${y}px">${glas(i, f, 58)}<b>${t}</b><span class="mm">${u}</span></div>`;
   const strecke = (d: string, f: string, w: number | null, zurueck = false) => svg`<path d=${d} stroke=${f} stroke-opacity=${an(w) ? .3 : .16}/>${an(w) ? svg`<path d=${d} stroke=${f} class="lauf ${zurueck ? "rueck" : ""}"/>` : nothing}`;
   const oben = l.hat_solar, m = oben ? 178 : 40, speicher = j.akku as number;
-  return html`<section class="k"><h2>Jetzt</h2><p class="satz" style="margin:0 0 6px">${l.satz}</p>
+  return html`<section class="k"><h2>${titel}</h2><p class="satz" style="margin:0 0 6px">${l.satz}</p>
     <div class="fluss" style="height:${m + 78}px" role="img" aria-label="Sonne ${j.erz != null ? kw(j.erz) : "unbekannt"}, Haus ${j.last != null ? kw(j.last) : "unbekannt"}, Netz ${j.netz != null ? kw(j.netz) + (j.netz < 0 ? " Einspeisung" : " Bezug") : "unbekannt"}">
       <svg width="100%" height="100%" viewBox="0 0 400 ${m + 78}" preserveAspectRatio="none" fill="none" stroke-width="5" stroke-linecap="round">
         ${oben ? strecke("M200 104V142", SONNE, j.erz) : nothing}${strecke(`M238 ${m}H312`, (j.netz ?? 0) < 0 ? EIN : NETZ, j.netz, (j.netz ?? 0) > 0)}${l.hat_speicher ? strecke(`M88 ${m}H162`, AKKU, speicher, speicher < 0) : nothing}</svg>
@@ -28,7 +29,7 @@ function fluss(l: any) {
       ${knoten(50, m, "haus", TUERKIS, j.last != null ? kw(j.last) : "–", "Haus")}
       ${knoten(87, m, "link", (j.netz ?? 0) < 0 ? EIN : NETZ, j.netz != null ? kw(j.netz) : "–", j.netz == null ? "kein Wert" : j.netz < -30 ? "ins Netz" : j.netz > 30 ? "vom Netz" : "Netz")}</div>
     ${l.reserve ? html`<p class="mm">Der Zähler am Wechselrichter schweigt gerade. Es gilt die Reserve.</p>` : nothing}
-    ${l.fehlt.length ? html`<p class="mm" style="color:var(--s2)">Ohne Wert: ${l.fehlt.join(" und ")}.</p>` : nothing}</section>`;
+    ${l.fehlt.length ? html`<p class="mm" style="color:var(--s2)">Ohne Wert: ${l.fehlt.join(" und ")}.</p>` : nothing}${unten}</section>`;
 }
 
 // ---------------------------------------------------------------- Der Tag als Diagramm
@@ -70,7 +71,8 @@ class Balken extends LitElement {
   connectedCallback() { super.connectedCallback(); this.ro = new ResizeObserver((e) => { const w = Math.round(e[0].contentRect.width); if (w > 100) this.b = w; }); this.ro.observe(this); }
   disconnectedCallback() { super.disconnectedCallback(); this.ro?.disconnect(); }
   willUpdate(c: Map<PropertyKey, unknown>) { const alt = c.get("zeit") as any; if (alt && (alt.art !== this.zeit.art || alt.ab !== this.zeit.ab)) this.i = -1; }
-  private zeige(e: PointerEvent) { const r = (e.currentTarget as Element).getBoundingClientRect(), n = Math.floor((e.clientX - r.left - 34) / (this.b - 38) * this.zeit.balken.length); if (n >= 0 && n < this.zeit.balken.length && this.zeit.balken[n].da) this.i = n; }
+  private get rand() { return Math.max(...this.zeit.balken.map((x: any) => Math.max(x.last, x.erz))) >= 9400 ? 46 : 34; }
+  private zeige(e: PointerEvent) { const r = (e.currentTarget as Element).getBoundingClientRect(), n = Math.floor((e.clientX - r.left - this.rand) / (this.b - this.rand - 4) * this.zeit.balken.length); if (n >= 0 && n < this.zeit.balken.length && this.zeit.balken[n].da) this.i = n; }
   private taste(e: KeyboardEvent) {
     const v = this.zeit.balken, d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (e.key === "Enter" && this.i >= 0) this.oeffne(v[this.i].ab);
@@ -81,16 +83,16 @@ class Balken extends LitElement {
     if (v[n]) this.i = n;
   }
   render() {
-    const d = this.zeit, v = d.balken as any[], b = this.b, H = 214, U = H - 24, jahr = d.art === "jahr", hat = d.summe.erz > .05, w = (b - 38) / v.length, q = this.i >= 0 ? v[this.i] : null;
-    const hoch = Math.max(1, ...v.map((x) => Math.max(x.last, x.erz))) * 1.06, schritt = [.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000].find((s) => hoch / s <= 4) ?? 5000, y = (n: number) => U - n / hoch * (U - 10);
-    const name = (x: any) => jahr ? MONATE[tagVon(x.ab).getMonth()] : tagVon(x.ab).toLocaleDateString("de", { weekday: "short", day: "numeric", month: "long" });
-    const unten = (x: any, n: number) => jahr ? MONATE[n][0] : d.art === "woche" ? tagVon(x.ab).toLocaleDateString("de", { weekday: "short" }).replace(".", "") : n % 7 ? "" : String(n + 1);
+    const d = this.zeit, v = d.balken as any[], b = this.b, L = this.rand, H = 214, U = H - 24, jahr = d.art === "jahr", alle = d.art === "alle", hat = d.summe.erz > .05, w = (b - L - 4) / v.length, q = this.i >= 0 ? v[this.i] : null;
+    const hoch = Math.max(1, ...v.map((x) => Math.max(x.last, x.erz))) * 1.06, schritt = [.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find((s) => hoch / s <= 4) ?? 10000, y = (n: number) => U - n / hoch * (U - 10);
+    const name = (x: any) => alle ? x.ab.slice(0, 4) : jahr ? MONATE[tagVon(x.ab).getMonth()] : tagVon(x.ab).toLocaleDateString("de", { weekday: "short", day: "numeric", month: "long" });
+    const unten = (x: any, n: number) => alle ? (v.length > 8 ? "’" + x.ab.slice(2, 4) : x.ab.slice(0, 4)) : jahr ? MONATE[n][0] : d.art === "woche" ? tagVon(x.ab).toLocaleDateString("de", { weekday: "short" }).replace(".", "") : n % 7 ? "" : String(n + 1);
     return html`<div class="r sp ablesen"><p class="m" aria-live="polite">${q ? `${name(q)}: Haus ${kwh(q.last)}${hat ? `, erzeugt ${kwh(q.erz)}` : ""}, vom Netz ${kwh(q.bezug)}${q.kosten ? `, ${euro(q.kosten)}` : ""}` : v.some((x) => x.da) ? "Tippe auf einen Balken, um Werte abzulesen." : "Für diese Zeit gibt es noch keine Werte."}</p>${q ? html`<button class="b" @click=${() => this.oeffne(q.ab)}>Öffnen</button>` : nothing}</div>
-      <svg class="dia" width=${b} height=${H} viewBox="0 0 ${b} ${H}" role="img" tabindex="0" aria-label="Verbrauch ${jahr ? "je Monat" : "je Tag"}. Mit den Pfeiltasten von Balken zu Balken, mit Enter öffnen." @pointermove=${this.zeige} @pointerdown=${this.zeige} @keydown=${this.taste}>
-        ${Array.from({ length: Math.floor(hoch / schritt) + 1 }, (_, n) => n * schritt).map((s) => svg`<line x1="34" x2=${b - 4} y1=${y(s)} y2=${y(s)} stroke="var(--li)"/><text x="0" y=${y(s) + 4}>${s.toLocaleString("de")}</text>`)}
-        ${v.map((x, n) => { let u = 0; const l = 34 + n * w, dicke = Math.min(w * .78, 44), links = l + (w - dicke) / 2; return svg`${([[x.direkt, SONNE], [x.akku_s, AKKU], [x.netz + x.akku_n, NETZ]] as [number, string][]).map(([s, f]) => { const r = s / hoch > .002 ? svg`<rect x=${links} width=${dicke} y=${y(u + s)} height=${Math.max(.5, y(u) - y(u + s))} rx="1.5" fill=${f} fill-opacity=${this.i < 0 || this.i === n ? .92 : .5}/>` : nothing; u += s; return r; })}
+      <svg class="dia" width=${b} height=${H} viewBox="0 0 ${b} ${H}" role="img" tabindex="0" aria-label="Verbrauch ${alle ? "je Jahr" : jahr ? "je Monat" : "je Tag"}. Mit den Pfeiltasten von Balken zu Balken, mit Enter öffnen." @pointermove=${this.zeige} @pointerdown=${this.zeige} @keydown=${this.taste}>
+        ${Array.from({ length: Math.floor(hoch / schritt) + 1 }, (_, n) => n * schritt).map((s) => svg`<line x1=${L} x2=${b - 4} y1=${y(s)} y2=${y(s)} stroke="var(--li)"/><text x="0" y=${y(s) + 4}>${s.toLocaleString("de")}</text>`)}
+        ${v.map((x, n) => { let u = 0; const l = L + n * w, dicke = Math.min(w * .78, 44), links = l + (w - dicke) / 2; return svg`${([[x.direkt, SONNE], [x.akku_s, AKKU], [x.netz + x.akku_n, NETZ]] as [number, string][]).map(([s, f]) => { const r = s / hoch > .002 ? svg`<rect x=${links} width=${dicke} y=${y(u + s)} height=${Math.max(.5, y(u) - y(u + s))} rx="1.5" fill=${f} fill-opacity=${this.i < 0 || this.i === n ? .92 : .5}/>` : nothing; u += s; return r; })}
           ${hat && x.da ? svg`<line x1=${links - 1} x2=${links + dicke + 1} y1=${y(x.erz)} y2=${y(x.erz)} stroke="var(--t)" stroke-width="2" stroke-linecap="round"/>` : nothing}<text x=${l + w / 2} y=${H - 5} text-anchor="middle">${unten(x, n)}</text>`; })}</svg>
-      <div class="legende">${hat ? html`<span><i style="background:${SONNE}"></i>Sonne direkt</span>` : nothing}${d.summe.akku_s > .02 ? html`<span><i style="background:${AKKU}"></i>Speicher</span>` : nothing}<span><i style="background:${NETZ}"></i>Netz</span>${hat ? html`<span><i class="voll"></i>erzeugt</span>` : nothing}<span class="mm">kWh ${jahr ? "je Monat" : "je Tag"}</span></div>`;
+      <div class="legende">${hat ? html`<span><i style="background:${SONNE}"></i>Sonne direkt</span>` : nothing}${d.summe.akku_s > .02 ? html`<span><i style="background:${AKKU}"></i>Speicher</span>` : nothing}<span><i style="background:${NETZ}"></i>Netz</span>${hat ? html`<span><i class="voll"></i>erzeugt</span>` : nothing}<span class="mm">kWh ${alle ? "je Jahr" : jahr ? "je Monat" : "je Tag"}</span></div>`;
   }
 }
 
@@ -161,33 +163,37 @@ class EnergieSeite extends Seite {
     const t = this.t, d = (x: string, o: object) => tagVon(x).toLocaleDateString("de", o as any), lang = { day: "numeric", month: "long" };
     if (t.sicht === "tag") { const gestern = new Date(Date.now() - 864e5).toDateString() === tagVon(t.tag).toDateString(); return t.heute ? `Heute, bis ${uhr(t.ende)} Uhr` : `${gestern ? "Gestern, " : ""}${d(t.tag, { weekday: gestern ? undefined : "short", ...lang })}`; }
     if (t.sicht === "woche") return t.aktuell ? "Diese Woche" : `${d(t.ab, t.ab.slice(0, 7) === t.letzter.slice(0, 7) ? { day: "numeric" } : lang)}${t.ab.slice(0, 7) === t.letzter.slice(0, 7) ? "." : ""} bis ${d(t.letzter, lang)}`.replace("..", ".");
+    if (t.sicht === "alle") return t.balken.length > 1 ? `${t.ab.slice(0, 4)} bis heute` : t.ab.slice(0, 4);
     return t.sicht === "monat" ? `${d(t.ab, { month: "long", year: "numeric" })}${t.aktuell ? ", bis heute" : ""}` : t.ab.slice(0, 4) + (t.aktuell ? ", bis heute" : "");
   }
   inhalt() {
     const [was, p] = this.teil.split("/"), d = this.d;
     if (was === "platz") return html`<sw-platz modul="energie" .platz=${d.plaetze.find((x: any) => x.id === p)} .fertig=${() => geh("energie/plaetze")}></sw-platz>`;
     if (was === "alle") return html`<sw-auswahl modul="energie" .fuer=${p}></sw-auswahl>`;
-    if (was === "plaetze") return html`<div class="schmal stapel">${d.plaetze.map((x: any) => platzKarte("energie", x))}<p class="mm mitte">Große Verbraucher folgen mit dem nächsten Schritt.</p></div>`;
+    if (was === "verbraucher" && this.admin) return html`<sw-verbraucher></sw-verbraucher>`;
+    if (was === "alt" && this.admin) return html`<sw-alt></sw-alt>`;
+    if (was === "plaetze") return html`<div class="schmal stapel">${d.plaetze.map((x: any) => platzKarte("energie", x))}${this.admin && d.bereit ? html`<a class="k karte" href="/energie/verbraucher" @click=${weg("energie/verbraucher")}>${glas("stecker", NETZ, 46)}<div class="w1"><span class="mm">Wallbox, Waschmaschine und Co.</span><b>Verbraucher</b></div>${linie("vor")}</a><a class="k karte" href="/energie/alt" @click=${weg("energie/alt")}>${glas("uhr", TUERKIS, 46)}<div class="w1"><span class="mm">Aus Home Assistant und von Abrechnungen</span><b>Alte Werte</b></div>${linie("vor")}</a>` : nothing}</div>`;
     if (!this.admin && !d.bereit) return html`<section class="k schmal"><h3>Noch nicht eingerichtet</h3><p class="m">Ein Admin muss zuerst den Stromzähler wählen.</p></section>`;
     if (!d.bereit || (!d.gefuehrt && this.admin)) return html`<sw-fuehrung modul="energie" .plaetze=${d.plaetze} .fertig=${() => this.lade()}></sw-fuehrung>`;
     const l = d.lage, t = this.t;
     if (!t) { this.holeTag(); return html`<p class="m" role="status">Lädt …</p>`; }
     const tag = t.sicht === "tag", s = t.summe, g = tag ? t.gestern : t.vorher, netz = s.netz + s.akku_n, solar = l.hat_solar || s.erz > .05, eigen = s.last > .01 ? Math.max(0, Math.min(100, Math.round((s.direkt + s.akku_s) / s.last * 100))) : 0;
     const teile: [string, number, string][] = [["Sonne direkt", s.direkt, SONNE], ["Speicher", s.akku_s, AKKU], ["Netz", netz, NETZ]], sum = s.direkt + s.akku_s + netz, vorn = tag ? t.heute : t.aktuell;
-    const wie = { tag: t.heute ? "gestern bis dahin" : "am Tag davor", woche: "Woche davor", monat: "Monat davor", jahr: "Jahr davor" }[t.sicht as Art] + (!tag && t.aktuell ? " bis dahin" : "");
+    const wie = { tag: t.heute ? "gestern bis dahin" : "am Tag davor", woche: "Woche davor", monat: "Monat davor", jahr: "Jahr davor", alle: "" }[t.sicht as Art] + (!tag && t.aktuell ? " bis dahin" : "");
     const zurueck = tag ? !!t.erster && t.tag > t.erster : t.zurueck, seit = t.seit && (tag ? `${uhr(t.seit)} Uhr` : new Date(t.seit * 1000).toLocaleDateString("de", { day: "numeric", month: "long", year: "numeric" }));
     return html`${this.admin ? l.fragen.map((f: any) => this.frage(f)) : nothing}
-      <div class="zeitwahl"><div class="k reiter" role="group" aria-label="Zeitraum">${(["tag", "woche", "monat", "jahr"] as Art[]).map((a) => html`<button aria-pressed=${a === this.art} @click=${() => a !== this.art && this.zu(a)}>${a[0].toUpperCase() + a.slice(1)}</button>`)}</div>
-        <div class="blaettern r sp"><button class="b rund" aria-label="Zurück blättern" ?disabled=${this.tut || !zurueck} @click=${() => this.blaettere(-1)}><span class="gespiegelt">${linie("vor")}</span></button><b role="status">${this.name()}</b><button class="b rund" aria-label="Vor blättern" ?disabled=${this.tut || vorn} @click=${() => this.blaettere(1)}>${linie("vor")}</button></div></div>
-      <div class="g2 breit"><div class="stapel">${tag && t.heute ? fluss(l) : nothing}
+      <div class="zeitwahl"><div class="k reiter" role="group" aria-label="Zeitraum">${(["tag", "woche", "monat", "jahr", "alle"] as Art[]).map((a) => html`<button aria-pressed=${a === this.art} @click=${() => a !== this.art && this.zu(a)}>${a[0].toUpperCase() + a.slice(1)}</button>`)}</div>
+        <div class="blaettern r sp" style=${t.sicht === "alle" ? "justify-content:center;min-height:44px" : ""}><button class="b rund" aria-label="Zurück blättern" ?hidden=${t.sicht === "alle"} ?disabled=${this.tut || !zurueck} @click=${() => this.blaettere(-1)}><span class="gespiegelt">${linie("vor")}</span></button><b role="status">${this.name()}</b><button class="b rund" aria-label="Vor blättern" ?hidden=${t.sicht === "alle"} ?disabled=${this.tut || vorn} @click=${() => this.blaettere(1)}>${linie("vor")}</button></div></div>
+      <div class="g2 breit"><div class="stapel">${tag && t.heute ? html`${fluss(l)}${geradeAn(l)}` : nothing}
         <div class="kacheln">${solar ? kachel("sonne", SONNE, "Erzeugt", s.erz, g?.erz, wie) : nothing}${kachel("haus", TUERKIS, "Verbraucht", s.last, g?.last, wie)}${kachel("runter", NETZ, "Vom Netz", s.bezug, g?.bezug, wie)}${solar ? kachel("hoch", EIN, "Ins Netz", s.ein, g?.ein, wie) : nothing}</div>
-        ${tag ? html`<section class="k"><h2>Verlauf</h2><sw-verlauf .tag=${t}></sw-verlauf></section>` : html`<section class="k"><h2>${t.sicht === "jahr" ? "Monat für Monat" : "Tag für Tag"}</h2><sw-balken .zeit=${t} .oeffne=${(ab: string) => this.zu(t.sicht === "jahr" ? "monat" : "tag", ab)}></sw-balken></section>`}
-        ${tag && t.preise.length > 1 ? html`<sw-preis .heute=${t.preise} .morgen=${t.morgen} .live=${t.heute}></sw-preis>` : nothing}</div>
+        ${tag ? html`<section class="k"><h2>Verlauf</h2><sw-verlauf .tag=${t}></sw-verlauf></section>` : t.eingetragen.length && !t.balken.some((b: any) => b.da) ? nothing : html`<section class="k"><h2>${{ alle: "Jahr für Jahr", jahr: "Monat für Monat" }[t.sicht as string] ?? "Tag für Tag"}</h2><sw-balken .zeit=${t} .oeffne=${(ab: string) => this.zu(t.sicht === "alle" ? "jahr" : t.sicht === "jahr" ? "monat" : "tag", ab)}></sw-balken></section>`}
+        ${tag && t.preise.length > 1 ? html`<sw-preis .heute=${t.preise} .morgen=${t.morgen} .live=${t.heute}></sw-preis>` : nothing}
+        ${wohinKarte(t.wohin, this.admin, !!t.eingetragen?.length)}</div>
       <div class="stapel">${solar ? html`<section class="k"><h2>Selbst versorgt</h2><div class="r um" style="justify-content:space-around">${ring(eigen, "ohne Netz")}${s.erz > .05 ? ring(Math.max(0, Math.min(100, Math.round((1 - s.ein / s.erz) * 100))), "selbst genutzt") : nothing}</div></section>` : nothing}
         ${t.geld ? geldKarte(t.geld, l.preis.tarif, this.admin, solar, s.ein) : this.admin ? html`<section class="k"><h2>Geld</h2><div class="r">${glas("euro", GRAU, 46)}<div class="w1"><b>Was kostet dein Strom?</b><span class="mm">Mit dem Preis rechnet die Seite auch in Euro.</span></div></div><button class="b h voll" style="margin-top:12px" @click=${weg("energie/platz/preis")}>Strompreis einrichten</button></section>` : nothing}
-        ${solar ? html`<section class="k"><h2>Woher kam der Strom?</h2>${sum > .01 ? html`<div class="anteile" aria-hidden="true">${teile.filter((x) => x[1] / sum > .005).map(([, v, f]) => html`<i style="flex:${v};background:${f}"></i>`)}</div>` : nothing}${teile.filter(([n, v]) => n !== "Speicher" || l.hat_speicher || v > .05).map(([n, v, f]) => html`<div class="r sp zeile"><span><i class="stufenfarbe" style="background:${f}"></i>${n}</span><b>${kwh(v)}<span class="mm">${sum > .01 ? Math.round(v / sum * 100) : 0} %</span></b></div>`)}
+        ${solar ? html`<section class="k"><h2>Woher kam der Strom?</h2>${sum > .01 ? html`<div class="anteile" aria-hidden="true">${teile.filter((x) => x[1] / sum > .005).map(([, v, f]) => html`<i style="flex:${v};background:${f}"></i>`)}</div>` : nothing}${teile.filter(([n, v]) => n !== "Speicher" || (l.hat_speicher && !t.eingetragen?.length) || v > .05).map(([n, v, f]) => html`<div class="r sp zeile"><span><i class="stufenfarbe" style="background:${f}"></i>${n}</span><b>${kwh(v)}<span class="mm">${sum > .01 ? Math.round(v / sum * 100) : 0} %</span></b></div>`)}
           ${s.akku_n > .05 ? html`<p class="mm" style="margin-top:6px">Im Netz stecken ${kwh(s.akku_n)}, die der Speicher vorher aus dem Netz geladen hatte.</p>` : nothing}</section>` : nothing}
-        ${seit || t.deckung < .97 || t.nachgeholt || t.ohne_speicher ? html`<section class="k"><h2>Gut zu wissen</h2>${seit ? this.hinweis("uhr", GRAU, `Gezählt seit ${seit}`, "Vorher lief das Modul noch nicht.") : nothing}
+        ${seit || t.eingetragen?.length || t.uebernommen || t.deckung < .97 || t.nachgeholt || t.ohne_speicher ? html`<section class="k"><h2>Gut zu wissen</h2>${seit ? this.hinweis("uhr", GRAU, `Gezählt seit ${seit}`, t.uebernommen ? "Weiter reicht Home Assistant nicht zurück." : "Ältere Werte lassen sich übernehmen.") : nothing}${t.eingetragen?.length ? this.hinweis("liste", NETZ, `${t.eingetragen.join(", ")} eingetragen`, "nur als Summe, ohne Monate und ohne Grundpreis") : nothing}${t.uebernommen ? this.hinweis("ok", AKKU, tag ? "Übernommen" : "Zum Teil übernommen", "aus Home Assistant, Stunde für Stunde") : nothing}
           ${t.deckung < .97 ? this.hinweis("uhr", ORANGE, `Unvollständig, ${Math.floor(t.deckung * 100)} % gezählt`, "In der übrigen Zeit fehlten Werte.") : nothing}${t.nachgeholt ? this.hinweis("ok", AKKU, "Ein Stück nachgeholt", "aus dem Zählerstand, über die Zeit verteilt") : nothing}${t.ohne_speicher ? this.hinweis("akku", ORANGE, "Zeitweise ohne Speicher", "Der Hausverbrauch ist dann etwas ungenau.") : nothing}</section>` : nothing}
         ${this.admin ? html`<button class="b voll" @click=${weg("energie/plaetze")}>${linie("zahn")}Quellen</button>` : nothing}</div></div>`;
   }

@@ -27,6 +27,8 @@ from .module import wetter
 from .module.energie import SCHRITT, Energie
 from .module.melden import Meldestelle
 from .module.plaetze import MODULE, Module
+from .module.uebernahme import Uebernahme
+from .module.verbraucher import Verbraucher
 from .pruefung import check
 from .verbindungen import orte
 from .verbindungen.dienst import Stoerung
@@ -68,6 +70,8 @@ class Kern:
         self.verb, self.module = Verwaltung(self), Module(self)
         self.waechter, self.meldestelle = wetter.Waechter(self), Meldestelle(self)
         self.energie = Energie(self)
+        self.verbraucher = Verbraucher(self)
+        self.uebernahme = Uebernahme(self)
         self._werte_uhr: asyncio.TimerHandle | None = None
 
     def melde(self, was: str) -> None:
@@ -563,6 +567,76 @@ async def energie_zeitraum(req):
         raise web.HTTPBadRequest from err
 
 
+@r.get("/api/energie/verbraucher")
+@admin
+async def verbraucher(req):
+    k = req.app[K]
+    return gut(verbraucher=k.verbraucher.zeige(), vorschlaege=await k.verbraucher.vorschlaege(), ha=k.verb.ha.stand() if k.verb.ha else None)
+
+
+@r.post("/api/energie/verbraucher")
+@admin
+async def verbraucher_dazu(req):
+    return gut(id=req.app[K].verbraucher.dazu(text(await daten(req), "fremd"), req["wer"]["name"]))
+
+
+@r.put("/api/energie/verbraucher/{i}")
+@admin
+async def verbraucher_aendern(req):
+    req.app[K].verbraucher.aendere(nummer(req), await daten(req), req["wer"]["name"])
+    return gut()
+
+
+@r.delete("/api/energie/verbraucher/{i}")
+@admin
+async def verbraucher_weg(req):
+    req.app[K].verbraucher.weg(nummer(req), req["wer"]["name"])
+    return gut()
+
+
+@r.get("/api/energie/alt")
+@admin
+async def alt(req):
+    u = req.app[K].uebernahme
+    return gut(**u.stand(), jahre=list(u.jahre().values()))
+
+
+@r.get("/api/energie/alt/quellen")
+@admin
+async def alt_quellen(req):
+    return gut(**await req.app[K].uebernahme.quellen())
+
+
+@r.post("/api/energie/alt/pruefen")
+@admin
+async def alt_pruefen(req):
+    u, d = req.app[K].uebernahme, await daten(req)
+    u.pruefe(d.get("wahl"), text(d, "preis"))
+    return gut(**u.stand())
+
+
+@r.post("/api/energie/alt/uebernehmen")
+@admin
+async def alt_uebernehmen(req):
+    u = req.app[K].uebernahme
+    u.uebernimm(req["wer"]["name"])
+    return gut(**u.stand())
+
+
+@r.delete("/api/energie/alt")
+@admin
+async def alt_weg(req):
+    req.app[K].uebernahme.entferne(req["wer"]["name"])
+    return gut(**req.app[K].uebernahme.stand())
+
+
+@r.put("/api/energie/jahre")
+@admin
+async def jahreswerte(req):
+    req.app[K].uebernahme.setze_jahr(await daten(req), req["wer"]["name"])
+    return gut(jahre=list(req.app[K].uebernahme.jahre().values()))
+
+
 @r.put("/api/energie/tarif")
 @admin
 async def energie_tarif(req):
@@ -838,14 +912,15 @@ async def zaehlwerk(k: Kern) -> None:
     """Zählt den Strom. Ein Fehler steht im Fehler-Check und hält ihn nicht an."""
     while True:
         await asyncio.sleep(SCHRITT)
-        try:
-            k.energie.schritt()
-            if "Energie" in k.dienste_fehler:
-                k.dienste_fehler.remove("Energie")
-        except Exception:
-            LOG.exception("Energie: Schritt fehlgeschlagen")
-            if "Energie" not in k.dienste_fehler:
-                k.dienste_fehler.append("Energie")
+        for name, f in (("Energie", k.energie.schritt), ("Verbraucher", k.verbraucher.schritt)):
+            try:
+                f()
+                if name in k.dienste_fehler:
+                    k.dienste_fehler.remove(name)
+            except Exception:
+                LOG.exception("%s: Schritt fehlgeschlagen", name)
+                if name not in k.dienste_fehler:
+                    k.dienste_fehler.append(name)
 
 
 async def wache(k: Kern) -> None:
@@ -895,6 +970,7 @@ def baue(kern: Kern, mit_takt: bool = True) -> web.Application:
             x.cancel()
         await asyncio.gather(*laeufer, *dauer, return_exceptions=True)
         kern.energie.sichere()
+        kern.verbraucher.sichere()
         await kern.http.close()
         kern.sp.close()
 

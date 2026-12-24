@@ -4,7 +4,7 @@ Strom & Wärme als eigenes Programm auf dem eigenen Server. Home Assistant ist d
 
 ![Ansicht am Wandtablet](docs/bilder/wandtablet.jpg)
 
-**Beta.** Der Server kann bisher das Wetter: Vorhersage, Regenradar, amtliche und eigene Warnungen, Meldungen aufs Handy, Erinnerungen und eine Ansicht fürs Wandtablet. Neu ist Energie: was gerade fließt, was Tag, Woche, Monat und Jahr gebracht haben und was der Strom kostet. Weitere Module folgen. Die Wetterdaten gelten für Deutschland.
+**Beta.** Der Server kann bisher das Wetter: Vorhersage, Regenradar, amtliche und eigene Warnungen, Meldungen aufs Handy, Erinnerungen und eine Ansicht fürs Wandtablet. Neu ist Energie: was gerade fließt, was Tag, Woche, Monat und Jahr gebracht haben was der Strom kostet und wohin er ging. Weitere Module folgen. Die Wetterdaten gelten für Deutschland.
 
 ## Installieren
 

@@ -263,7 +263,7 @@ class Verwaltung:
         ha = self.ha
         stand = "fehlt" if g["fehlt"] else "getrennt" if not (ha and ha.leitung) else "leer" if not w and a["rollen"] else "still" if w and len(ohne) == len(w) else "ok"
         return {"id": g["id"], "name": g["name"], "raum": g["raum"], "art": g["art"], "arttitel": a["titel"], "bild": a["bild"], "passt": a["module"], "haupt": haupt, "stand": stand, "ohne": ohne,
-                "genutzt": [f"{self.k.module.titel(p['modul'])}, {self.k.module.platz_titel(p['modul'], p['platz'])}" for p in self.sp.alle("SELECT modul, platz FROM platz WHERE geraet=?", g["id"])],
+                "genutzt": [f"{self.k.module.titel(p['modul'])}, {self.k.module.platz_titel(p['modul'], p['platz'])}" for p in self.sp.alle("SELECT modul, platz FROM platz WHERE geraet=?", g["id"])] + (["Energie, Verbraucher"] if self.sp.eine("SELECT 1 FROM verbraucher WHERE geraet=?", g["id"]) else []),
                 "frage": g["art"] in ("zaehler", "speicher") and "leistung" in w and "leistung_ein" not in w and not g["richtung"]}
 
     def einzeln(self, i: int) -> dict:

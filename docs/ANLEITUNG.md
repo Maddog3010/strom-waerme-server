@@ -90,7 +90,24 @@ Bei einem Fronius GEN24 ist die Schnittstelle ab Werk aus. Öffne die Weboberfl�
 
 Fragt die Seite, ob du gerade Strom kaufst oder einspeist, dann antworte einmal. Danach stimmt die Richtung.
 
-Gezählt wird ab dem Einrichten. Frühere Werte und einzelne Verbraucher folgen mit den nächsten Versionen.
+Gezählt wird ab dem Einrichten. Frühere Werte holst du unter „Alte Werte“ dazu.
+
+### Verbraucher
+
+Öffne **Quellen** und dort **Verbraucher**. Der Server zeigt alle Geräte aus Home Assistant, die Strom messen. Tippe bei Wallbox, Waschmaschine oder Trockner auf „Dazu“. Ein Gerät mit Zählerstand ist am besten, denn dann gehen auch bei einer Pause des Servers keine Werte verloren.
+
+„Sonne“ heißt: So groß war der Anteil deiner Anlage am Strom des ganzen Hauses, während das Gerät lief.
+
+### Alte Werte
+
+1. Wähle zuerst deine Verbraucher. Dann sind auch deren alte Werte dabei.
+2. Öffne **Quellen** und dort **Alte Werte**. Die Sensoren kommen aus deinem Energie-Dashboard in Home Assistant. Gibt es keines, wählst du sie selbst.
+3. Tippe auf „Ausrechnen und ansehen“ und vergleiche die Jahre mit deiner Abrechnung.
+4. Passt es, tippe auf „Übernehmen“. Passt es nicht, ändere die Sensoren.
+
+Was der Server selbst gezählt hat, bleibt. Übernommene Werte kannst du dort wieder entfernen. In Home Assistant ändert sich nichts.
+
+Jahre, die Home Assistant nicht kennt, trägst du unter „Jahre davor“ als Summe ein. Im ersten Jahr mit Stundenwerten gehört dort nur die Zeit davor hinein.
 
 ### Strompreis und Geld
 

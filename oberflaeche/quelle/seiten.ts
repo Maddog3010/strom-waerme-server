@@ -2,17 +2,19 @@ import { Seite, html, nothing, glas, linie, zeile, chip, weg, schalter, auswahl,
 import { geraet, wann, dauer, mb, warte, trenne, OBERFLAECHE } from "./kern.js";
 import type { Symbol } from "./symbole.js";
 import { kopf, meldungen } from "./wetter.js";
+import { energieKarte } from "./verbrauch.js";
 const GRUEN = "#34d399", TUERKIS = "#2dd4bf", ORANGE = "#fb923c", BLAU = "#60a5fa", LILA = "#c084fc", GELB = "#fbbf24", ROT = "#f87171";
 
 // ---------------------------------------------------------------- Heute
 class Heute extends Seite {
   hoert = ["updates", "sicherungen", "tickets", "verbindungen", "werte", "melden"];
-  async hole() { return { ...(await ruf("uebersicht")), w: await ruf("module/wetter"), u: this.wer.rolle === "tablet" ? null : await ruf("updates") }; }
+  async hole() { return { ...(await ruf("uebersicht")), w: await ruf("module/wetter"), e: await ruf("module/energie"), u: this.wer.rolle === "tablet" ? null : await ruf("updates") }; }
   inhalt() {
     const { u } = this.d, neu = u?.neu && !u.neu.uebersprungen ? u.neu : null, e = u?.ergebnis, zeig = e && e.zeit > u.gesehen && this.admin && (e.zurueck || !e.ok);
     return html`<div class="g2 breit"><div class="stapel">
       ${this.d.w.lage.bereit ? html`<a class="blank" href="/wetter" @click=${weg("wetter")}>${kopf(this.d.w.lage)}</a>${meldungen(this.d.w.lage, true)}`
         : html`<section class="k held"><div><h3>${this.admin ? "Fang mit dem Wetter an" : "Noch nichts eingerichtet"}</h3><p class="m">${this.admin ? "Du brauchst nur deinen Ort. Dauert eine Minute." : "Ein Admin muss zuerst das Wetter einrichten."}</p>${this.admin ? html`<button class="b h" style="margin-top:12px" @click=${weg("wetter")}>Wetter einrichten</button>` : nothing}</div></section>`}
+      ${energieKarte(this.d.e)}
       ${this.d.w.lage.bereit && this.d.schritte.length ? html`<section class="k"><h2>Erste Schritte</h2>${this.d.schritte.map((x: any) => x.fertig ? html`<div class="z">${glas("ok", GRUEN, 36)}<b class="w1 m">${x.titel}</b></div>` : html`<a class="z" href="/${x.ziel}" @click=${weg(x.ziel)}>${glas("kreis", BLAU, 36)}<div class="w1"><b>${x.titel}</b><span class="mm">${x.text}</span></div></a>`)}
         <button class="b" style="margin-top:8px" @click=${() => this.tue(() => ruf("schritte/weg", {}).then(() => this.lade()))}>Ausblenden</button></section>` : nothing}
       ${zeig ? html`<section class="k"><div class="r">${glas("zurueck", ORANGE, 46)}<div class="w1"><b>${e.zurueck && !e.ok ? `Zurück auf ${e.zurueck}` : e.ok ? `Wieder auf ${e.version}` : "Update nicht möglich"}</b><span class="mm">${e.grund ?? "Der Stand von vor dem Update ist wieder da."}</span></div></div>

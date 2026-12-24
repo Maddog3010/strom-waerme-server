@@ -17,7 +17,8 @@ import aiohttp
 from . import arten
 from .dienst import LOG, Stoerung
 
-ERLAUBT = {"config_entries/get", "manifest/list", "config/device_registry/list", "config/entity_registry/list", "config/area_registry/list", "get_states", "subscribe_entities", "subscribe_events", "unsubscribe_events", "get_services"}
+ERLAUBT = {"config_entries/get", "manifest/list", "config/device_registry/list", "config/entity_registry/list", "config/area_registry/list", "get_states", "subscribe_entities", "subscribe_events", "unsubscribe_events", "get_services",
+           "energy/get_prefs", "recorder/list_statistic_ids", "recorder/statistics_during_period"}
 HANDY = re.compile(r"mobile_app_[a-z0-9_]{1,80}")
 UNGEEIGNET = {"automation", "script", "scene", "update", "button", "event", "zone", "conversation", "tts", "stt", "todo", "persistent_notification", "tag", "image", "ai_task"}
 MAX_NACHRICHT = 64 * 1024 * 1024

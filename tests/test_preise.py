@@ -119,8 +119,8 @@ async def test_geld_mit_dem_preis_von_damals(an):
     zaehlt(k, d, 12, 13, erz=1, direkt=.25, ein=.75, last=.25)                # 1 kWh Haus, 3 kWh ins Netz
     a = int(k.energie._grenze(d))
     for i, c in enumerate((20, 30, 40, 50)):
-        k.sp.tu("INSERT INTO preis VALUES(?,?)", a + i * 900, c)
-    k.sp.tu("INSERT INTO preis VALUES(?,?)", a + 12 * 3600, 10)
+        k.sp.tu("INSERT INTO preis(zeit, ct) VALUES(?,?)", a + i * 900, c)
+    k.sp.tu("INSERT INTO preis(zeit, ct) VALUES(?,?)", a + 12 * 3600, 10)
     assert (await an.ruf("energie/tarif", {"fest": None, "verg": 8, "grund": 15}, "PUT"))["preis"]["quelle"] == ""
     g = k.energie.zeitraum("monat", "2026-11-20", um(k, 2026, 11, 20, 12))["geld"]
     assert g["kosten"] == .70 and g["ct"] == 35 and g["verg"] == .24 and g["grund"] == .5       # 15 € durch 30 Tage
@@ -175,7 +175,7 @@ async def test_neuer_zaehlwert_ist_sofort_dabei(an):
     k = an.k
     d = dt.datetime.now(k.e.zone).date()
     v = int(time.time() // VIERTEL * VIERTEL)
-    k.sp.tu("INSERT INTO preis VALUES(?,30)", v)
+    k.sp.tu("INSERT INTO preis(zeit, ct) VALUES(?,30)", v)
     k.energie.offen = {v: {**dict.fromkeys(FELDER, 0.0), "last": 1.0, "bezug": 1.0, "netz": 1.0, "sek": 300, "art": 0}}
     x = k.energie.zeitraum("monat")
     assert x["summe"]["last"] == 1 and x["geld"]["kosten"] == .3 and k.energie.tag(d.isoformat())["geld"]["kosten"] == .3
@@ -187,7 +187,7 @@ async def test_jahr_ist_schnell(an):
         k.sp.db.execute("BEGIN")
         a = int(um(k, 2025, 1, 1))
         k.sp.db.executemany(f"INSERT INTO energie VALUES({','.join('?' * 13)})", [(a + i * 900, *[.1] * 10, 900, 0) for i in range(365 * 96)])
-        k.sp.db.executemany("INSERT INTO preis VALUES(?,?)", [(a + i * 900, 30) for i in range(365 * 96)])
+        k.sp.db.executemany("INSERT INTO preis(zeit, ct) VALUES(?,?)", [(a + i * 900, 30) for i in range(365 * 96)])
     t0 = time.perf_counter()
     k.energie.zeitraum("jahr", "2025-06-01")
     erst = time.perf_counter() - t0

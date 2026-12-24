@@ -16,6 +16,7 @@ const NAV: [string, string, Symbol, string, string][] = [["heute", "Heute", "hau
 // Unterseiten: Titel und wohin „Zurück“ führt
 const UNTER: Record<string, [string, string]> = { "verbindungen/ha": ["Home Assistant", "verbindungen"], "verbindungen/geraete": ["Geräte auswählen", "verbindungen"], "verbindungen/dienst": ["Dienst verbinden", "verbindungen"], "verbindungen/ort": ["Dein Ort", "verbindungen"],
   "energie/plaetze": ["Quellen", "energie"], "energie/platz": ["Platz", "energie/plaetze"], "energie/alle": ["Gerät auswählen", "energie/plaetze"],
+  "energie/verbraucher": ["Verbraucher", "energie/plaetze"], "energie/alt": ["Alte Werte", "energie/plaetze"],
   "wetter/plaetze": ["Quellen", "wetter"], "wetter/warnungen": ["Eigene Warnungen", "wetter"], "wetter/platz": ["Platz", "wetter/plaetze"], "wetter/alle": ["Gerät auswählen", "wetter/plaetze"], "tickets/neu": ["Neues Ticket", "tickets"] };
 wendeAn();
 

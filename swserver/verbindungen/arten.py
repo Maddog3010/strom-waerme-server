@@ -23,6 +23,9 @@ def r(titel: str, klassen: str, muster: str = "", nicht: str = "", bereich: str 
 INNEN = r"innen|indoor|inside|wohn|batter|akku|cpu|chip|gerät|board|taupunkt|dew|gefühlt|feels|wind ?chill"
 TEMP, FEUCHTE = r("Temperatur", "temperature", r"außen|aussen|outdoor|outside", INNEN), r("Luftfeuchte", "humidity moisture", r"außen|aussen|outdoor|outside", r"innen|indoor|inside|boden|soil|wohn")
 PREISROLLE = r("Strompreis", "", r"preis|price|tarif|kosten je|cost per", r"max|min|mittel|durchschnitt|average|avg|median|tag|heute|day|monat|month|einspeis|feed|export|vergüt|gestern|morgen|tomorrow|next|nächst|gas|netto|steuer|tax", "sensor input_number number", einheit=PREIS)
+# Was ein großer Verbraucher melden kann, egal was das Gerät sonst ist
+VERBRAUCHER = {"leistung": r("Leistung jetzt", "power", r"total|gesamt|aktuell|current|leistung$|power$", r"blind|schein|reactive|apparent|phase|\bl[123]\b|max|min\b|limit|grenz|soll|tag|heute|average|durchschnitt|nenn|rated|\bpv\b|solar|akku|batter|grid|netz"),
+               "energie": r("Zählerstand", "energy", r"total|gesamt|energie$|energy$|verbrauch$|zähler|bezug", r"tag|heute|day|today|monat|month|jahr|year|woche|week|gestern|session|sitzung|letzte|last|vorgang|cycle|kosten|cost|einspeis|export|return|limit|grenz")}
 # Reihenfolge zählt: Die erste Art, die passt, gewinnt.
 ARTEN: dict[str, dict] = {
     "wetterstation": {"titel": "Wetterstation", "bild": "wind", "module": ["Wetter", "Rollläden", "Garten"], "rollen": {
@@ -127,6 +130,16 @@ def ordne(art: str, ent: list[dict]) -> dict[str, str]:
             r_.pop(n, None)
     elif art == "speicher" and "entladen" in r_:
         r_.pop("leistung", None)
+    return r_
+
+
+def verbraucher(ent: list[dict]) -> dict[str, str]:
+    """Leistung und Zählerstand eines Verbrauchers. Tageswerte und Grenzen zählen nicht."""
+    r_ = {}
+    for n, ro in VERBRAUCHER.items():
+        p, _, e = max(((_punkte(ro, e), -i, e["e"]) for i, e in enumerate(ent)), default=(0, 0, ""))
+        if p >= 5:
+            r_[n] = e
     return r_
 
 
