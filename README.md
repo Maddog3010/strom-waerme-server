@@ -2,7 +2,7 @@
 
 Strom & Wärme als eigenes Programm auf dem eigenen Server. Home Assistant ist dabei ein Gerät von vielen.
 
-**Stand 0.1.2:** Anmeldung, Update-Center, Sicherungen, Fehler-Check und anonyme Tickets. Dazu Home Assistant, DWD und NINA als Quellen und das Modul Wetter mit amtlichen und eigenen Warnungen, Vorhersage und Regenradar.
+**Stand 0.1.3:** Anmeldung, Update-Center, Sicherungen, Fehler-Check und anonyme Tickets. Dazu Home Assistant, DWD und NINA als Quellen und das Modul Wetter mit amtlichen und eigenen Warnungen, Vorhersage und Regenradar. Neu: Meldungen an Handys und Wandtablet.
 
 ## Installieren
 
@@ -26,7 +26,7 @@ Der Server ist für das Heimnetz gedacht und spricht kein HTTPS. Öffne keinen P
 - **Version und Abstürze:** nur, wenn du es einschaltest.
 
 - **Wetter:** Abrufe beim Deutschen Wetterdienst und bei NINA, erst wenn du sie verbindest. Dabei steht dein Ort oder dein Landkreis in der Abfrage.
-- **Home Assistant:** wird nur im eigenen Netz gelesen. Der Server schaltet und ändert dort nichts.
+- **Home Assistant:** wird nur im eigenen Netz angesprochen. Der Server liest dort und schaltet nichts. Einzige Ausnahme: Meldungen an die Handys, die du auswählst. Sie laufen über die Home-Assistant-App und damit über deren Push-Dienst bei Apple oder Google.
 
 ## Entwickeln
 

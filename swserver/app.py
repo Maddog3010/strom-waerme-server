@@ -24,6 +24,7 @@ from .kern.speicher import Protokoll, Speicher
 from .kern.updates import Updates
 from .module import gefahren as gf
 from .module import wetter
+from .module.melden import Meldestelle
 from .module.plaetze import MODULE, Module
 from .pruefung import check
 from .verbindungen import orte
@@ -41,7 +42,8 @@ KOPF = {
 NAMEN = {"kanal": "Update-Kanal", "suchen": "Updates suchen", "korrekturen_auto": "Korrekturen nachts einspielen", "neues_auto": "Neue Funktionen nachts einspielen",
          "update_zeit": "Uhrzeit für Updates", "sicherung_zeit": "Uhrzeit für Sicherungen", "melden": "Version und Abstürze melden", "zeitzone": "Zeitzone",
          "w_sturm_an": "Warnung bei Sturm", "w_gewitter_an": "Warnung bei Gewitter", "w_regen_an": "Warnung bei Starkregen", "w_glaette_an": "Warnung bei Frost und Glätte", "w_hitze_an": "Warnung bei Hitze",
-         "w_sturm": "Sturm ab km/h", "w_regen": "Starkregen ab mm", "w_glaette": "Frost ab °C", "w_hitze": "Hitze ab °C"}
+         "w_sturm": "Sturm ab km/h", "w_regen": "Starkregen ab mm", "w_glaette": "Frost ab °C", "w_hitze": "Hitze ab °C",
+         "m_leise": "Leiser Betrieb", "m_ruhe_an": "Ruhezeit", "m_ruhe_von": "Ruhezeit von", "m_ruhe_bis": "Ruhezeit bis", "m_tablet": "Vollbild am Wandtablet ab Stufe"}
 
 
 class Kern:
@@ -57,10 +59,10 @@ class Kern:
         self.p, self.e, self.benutzer = Protokoll(self.sp), Einstellungen(self.sp), Benutzer(self.sp)
         self.http: aiohttp.ClientSession = None  # type: ignore[assignment]
         self.updates, self.worker = Updates(self), Worker(self)
-        self.hoerer: dict[web.WebSocketResponse, str] = {}
+        self.hoerer: dict[web.WebSocketResponse, int] = {}
         self.dienste_fehler: list[str] = []
         self.verb, self.module = Verwaltung(self), Module(self)
-        self.waechter = wetter.Waechter(self)
+        self.waechter, self.meldestelle = wetter.Waechter(self), Meldestelle(self)
         self._werte_uhr: asyncio.TimerHandle | None = None
 
     def melde(self, was: str) -> None:
@@ -196,7 +198,7 @@ async def stand(req):
     d = {"eingerichtet": k.benutzer.eingerichtet, "wer": req["wer"], "version": k.version}
     if req["wer"]:
         s = k.updates.stand()
-        d.update(update=bool(s["neu"] and not s["neu"]["uebersprungen"]), antworten=k.worker.ungelesen() if req["wer"]["rolle"] != "tablet" else 0)
+        d.update(update=bool(s["neu"] and not s["neu"]["uebersprungen"]), antworten=k.worker.ungelesen() if req["wer"]["rolle"] != "tablet" else 0, alarm=k.meldestelle.alarm())
     return gut(**d)
 
 
@@ -289,7 +291,7 @@ async def uebersicht(req):
     s, p = sicherung.liste(k.daten / "sicherungen"), shutil.disk_usage(k.daten)
     belegt = sum(f.stat().st_size for o in ("programm", "sicherungen", "pakete") for f in (k.daten / o).rglob("*") if f.is_file()) + k.sp.pfad.stat().st_size
     ab = [a for a in lies_json(k.daten / "starter" / "abstuerze.json", []) or [] if time.time() - a["zeit"] < 86400]
-    return gut(seit=int(k.seit), version=k.version, laeuft_auf=k.laeuft_auf, abstuerze=len(ab), sicherung=s[0]["zeit"] if s else 0, belegt=belegt, frei=p.free, gesamt=p.total)
+    return gut(leise=k.e["m_leise"], seit=int(k.seit), version=k.version, laeuft_auf=k.laeuft_auf, abstuerze=len(ab), sicherung=s[0]["zeit"] if s else 0, belegt=belegt, frei=p.free, gesamt=p.total)
 
 
 @r.get("/api/einstellungen")
@@ -315,6 +317,8 @@ async def einstellungen_setzen(req):
         k.sp.setze("update.neu", None)
         k.starte(k.updates.pruefen(req["wer"]["name"]))
     k.melde("einstellungen")
+    if any(n.startswith("m_") for n in neu):
+        k.melde("melden")
     if any(n.startswith("w_") for n in neu):
         k.waechter.schritt()
         k.melde("werte")
@@ -499,7 +503,7 @@ def modul_von(req) -> str:
 @darf()
 async def modul(req):
     k, m = req.app[K], modul_von(req)
-    return gut(**k.module.zeige(m), lage=wetter.lage(k))
+    return gut(**k.module.zeige(m), lage={**wetter.lage(k), "melden": k.meldestelle.kurz()})
 
 
 @r.get("/api/wetter/radar")
@@ -525,6 +529,96 @@ async def radar_bilder(req):
 async def wetter_rueckblick(req):
     k = req.app[K]
     return gut(**wetter.rueckblick(k), grenzen={n: k.e[n] for n in FELDER if n.startswith("w_")}, arten={a: x for a, x in gf.ARTEN.items()}, bereit=k.module.zeige("wetter")["bereit"])
+
+
+# ---------------------------------------------------------------- Meldungen
+@r.get("/api/melden")
+@mensch
+async def melden(req):
+    return gut(**req.app[K].meldestelle.zeige())
+
+
+@r.get("/api/melden/handys")
+@admin
+async def melden_handys(req):
+    return gut(handys=await req.app[K].meldestelle.handys())
+
+
+@r.post("/api/melden/empfaenger")
+@admin
+async def melden_neu(req):
+    d = await daten(req)
+    return gut(id=await req.app[K].meldestelle.nimm(text(d, "dienst"), text(d, "adresse"), req["wer"]["name"]))
+
+
+@r.put("/api/melden/empfaenger/{i}")
+@admin
+async def melden_aendern(req):
+    req.app[K].meldestelle.aendere(nummer(req), await daten(req))
+    return gut()
+
+
+@r.delete("/api/melden/empfaenger/{i}")
+@admin
+async def melden_weg(req):
+    req.app[K].meldestelle.entferne(nummer(req), req["wer"]["name"])
+    return gut()
+
+
+@r.post("/api/melden/empfaenger/{i}/test")
+@admin
+async def melden_test(req):
+    await daten(req)
+    await req.app[K].meldestelle.test(nummer(req))
+    return gut()
+
+
+@r.post("/api/melden/erinnerungen")
+@admin
+async def erinnerung_neu(req):
+    req.app[K].meldestelle.erinnerung(0, await daten(req))
+    return gut()
+
+
+@r.put("/api/melden/erinnerungen/{i}")
+@admin
+async def erinnerung_aendern(req):
+    req.app[K].meldestelle.erinnerung(nummer(req), await daten(req))
+    return gut()
+
+
+@r.delete("/api/melden/erinnerungen/{i}")
+@admin
+async def erinnerung_weg(req):
+    req.app[K].sp.tu("DELETE FROM erinnerung WHERE id=?", nummer(req))
+    req.app[K].melde("melden")
+    return gut()
+
+
+@r.post("/api/melden/verstanden")
+@darf()
+async def melden_verstanden(req):
+    nr = (await daten(req)).get("nr")
+    if not isinstance(nr, int):
+        raise web.HTTPBadRequest
+    req.app[K].meldestelle.verstanden(nr, req["wer"]["name"])
+    return gut()
+
+
+@r.post("/api/melden/stumm")
+@darf()
+async def melden_stumm(req):
+    req.app[K].meldestelle.stumm(bool((await daten(req)).get("an")), req["wer"]["name"])
+    return gut()
+
+
+@r.post("/api/melden/probe")
+@admin
+async def melden_probe(req):
+    st = (await daten(req)).get("stufe")
+    if st not in (1, 2, 3, 4):
+        raise web.HTTPBadRequest
+    return gut(**await req.app[K].meldestelle.probealarm(st, req["wer"]["name"]))
 
 
 @r.get("/api/module/{modul}/plaetze/{platz}")
@@ -632,7 +726,7 @@ async def live(req):
     k = req.app[K]
     ws = web.WebSocketResponse(heartbeat=25, max_msg_size=4096)
     await ws.prepare(req)
-    k.hoerer[ws] = req["wer"]["rolle"]
+    k.hoerer[ws] = req["wer"]["id"]
     await ws.send_json({"version": k.version})
     try:
         async for m in ws:

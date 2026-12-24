@@ -8,6 +8,7 @@ from .speicher import Speicher
 
 UHRZEIT = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _bool = lambda v: isinstance(v, bool)  # noqa: E731
+_uhr = lambda v: isinstance(v, str) and bool(UHRZEIT.match(v))  # noqa: E731
 _zahl = lambda a, b: lambda v: isinstance(v, int) and not isinstance(v, bool) and a <= v <= b  # noqa: E731
 
 FELDER = {
@@ -20,6 +21,9 @@ FELDER = {
     "melden": (False, _bool),                                       # Version und Abstürze, nur mit Zustimmung
     "w_sturm_an": (True, _bool), "w_gewitter_an": (True, _bool), "w_regen_an": (True, _bool), "w_glaette_an": (True, _bool), "w_hitze_an": (True, _bool),
     "w_sturm": (50, _zahl(30, 120)), "w_regen": (10, _zahl(3, 40)), "w_glaette": (0, _zahl(-10, 5)), "w_hitze": (30, _zahl(25, 40)),      # eigene Warnungen im Modul Wetter
+    "m_leise": (True, _bool),                                       # erst nur zeigen, was gemeldet würde
+    "m_ruhe_an": (True, _bool), "m_ruhe_von": ("22:00", _uhr), "m_ruhe_bis": ("07:00", _uhr),
+    "m_tablet": (3, lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 4),      # Vollbild am Wandtablet ab Stufe, 0 heißt nie
     "zeitzone": ("Europe/Berlin", lambda v: isinstance(v, str) and v in available_timezones()),
 }
 

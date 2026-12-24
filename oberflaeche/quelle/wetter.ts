@@ -6,9 +6,9 @@ import { siebenTage, uhr, zweiStunden } from "./diagramm.js";
 import "./radar.js";
 import type { Symbol } from "./symbole.js";
 const GRUEN = "#34d399", BLAU = "#38bdf8", GELB = "#fbbf24", ORANGE = "#fb923c", ROT = "#f87171", GRAU = "#94a3b8";
-const FARBE: Record<string, string> = { sonne: GELB, sonnewolke: GELB, mond: "#a5b4fc", wolke: GRAU, regen: BLAU, schnee: "#7dd3fc", nebel: GRAU, blitz: "#c084fc" };
-const STUFE: [string, string][] = [["", GRAU], ["Hinweis", GELB], ["Warnung", ORANGE], ["Unwetter", ROT], ["Extremes Unwetter", "#c026d3"]];
-const GBILD: Record<string, Symbol> = { sturm: "wind", gewitter: "blitz", regen: "regen", glaette: "schnee", hitze: "sonne" };
+export const FARBE: Record<string, string> = { sonne: GELB, sonnewolke: GELB, mond: "#a5b4fc", wolke: GRAU, regen: BLAU, schnee: "#7dd3fc", nebel: GRAU, blitz: "#c084fc" };
+export const STUFE: [string, string][] = [["", GRAU], ["Hinweis", GELB], ["Warnung", ORANGE], ["Unwetter", ROT], ["Extremes Unwetter", "#c026d3"]];
+export const GBILD: Record<string, Symbol> = { sturm: "wind", gewitter: "blitz", regen: "regen", glaette: "schnee", hitze: "sonne" };
 const z = (v: number, n = 0) => v.toLocaleString("de", { maximumFractionDigits: n, minimumFractionDigits: n }).replace("-", "−");
 const RICHTUNG = ["Nord", "Nordost", "Ost", "Südost", "Süd", "Südwest", "West", "Nordwest"];
 
@@ -22,9 +22,9 @@ const zeitraum = (m: any) => { const j = Date.now() / 1000, u = (s: number) => n
 
 const STAND = (m: any, wort: string) => html`<b>${m.titel}</b><span class="mm">${wort}</span>`;
 /** Alle Gefahren und Meldungen. Fehlt der Abruf, steht das hier und nie „keine Warnung“. */
-export function meldungen(l: any, knapp = false) {
+export function meldungen(l: any, knapp = false, hoechstens = 3) {
   const alt = l.quellen.filter((q: any) => !q.frisch), nina = l.meldungen.filter((m: any) => !knapp || m.hier !== false);
-  const g = knapp ? l.gefahren.filter((x: any) => x.laeuft || x.ab < Date.now() / 1000 + 86400) : l.gefahren, alle = [...g.map((x: any) => ({ g: x })), ...nina.map((m: any) => ({ m }))], liste = knapp ? alle.slice(0, 3) : alle;
+  const g = knapp ? l.gefahren.filter((x: any) => x.laeuft || x.ab < Date.now() / 1000 + 86400) : l.gefahren, alle = [...g.map((x: any) => ({ g: x })), ...nina.map((m: any) => ({ m }))], liste = knapp ? alle.slice(0, hoechstens) : alle;
   const mehr = l.gefahren.length + l.meldungen.length - liste.length;
   if (knapp && !liste.length && !alt.length) return nothing;
   return html`<section class="k"><h2>Warnungen</h2>
@@ -33,6 +33,7 @@ export function meldungen(l: any, knapp = false) {
         <div class="lang">${x.gruende.map((t: string) => html`<p>${t}</p>`)}${x.amtlich.map((a: any) => html`<p style="margin-top:8px">${x.amtlich.length > 1 ? html`<b>${a.titel}, ${zeitraum(a)}.</b> ` : nothing}${a.text}</p>${a.rat ? html`<p style="margin-top:8px"><b>Was tun?</b> ${a.rat}</p>` : nothing}`)}</div></details>`
       : html`<details class="z meldung"><summary>${glas("schild", STUFE[m.stufe][1], 38)}<div class="w1">${STAND(m, `${["", "Hinweis", "Warnung", "Gefahr", "Extreme Gefahr"][m.stufe]} · ${m.von} · ${zeitraum(m)}${m.hier === false ? " · im Landkreis, nicht bei dir" : ""}`)}</div></summary>
         <div class="lang">${m.text || "Einzelheiten fehlen gerade."}${m.rat ? html`<p style="margin-top:8px"><b>Was tun?</b> ${m.rat}</p>` : nothing}</div></details>`)}
+    ${(l.melden?.offen ?? []).map((o: any) => html`<div class="z"><span class="w1 m">${o.titel}: Er erinnert, bis jemand bestätigt.</span><button class="b h" @click=${async (e: any) => { const b = e.currentTarget; b.disabled = true; try { await ruf("melden/verstanden", { nr: o.nr }); } catch (x) { sag((x as Error).message); b.disabled = false; } }}>Verstanden</button></div>`)}
     ${!liste.length && !alt.length ? html`<div class="z">${glas("ok", GRUEN, 38)}<div class="w1"><b>Keine Warnung</b><span class="mm">${l.quellen.map((q: any) => q.name).join(" und ")}, geprüft ${wann(Math.min(...l.quellen.map((q: any) => q.zeit)))}</span></div></div>` : nothing}
     ${knapp && mehr > 0 ? html`<button class="b voll" style="margin-top:8px" @click=${weg("wetter")}>${mehr} weitere</button>` : nothing}</section>`;
 }
@@ -44,7 +45,7 @@ let merk = -1;      // bleibt beim Umweg über Home Assistant erhalten
 class Wetter extends Seite {
   static properties = { ...Seite.properties, stelle: { state: true } };
   declare stelle: number;
-  hoert = ["verbindungen", "werte"];
+  hoert = ["verbindungen", "werte", "melden"];
   constructor() { super(); this.stelle = merk; }
   async hole() { return ruf("module/wetter"); }
   inhalt() {
@@ -59,7 +60,7 @@ class Wetter extends Seite {
     return html`<div class="g2 breit"><div class="stapel">${kopf(l)}${meldungen(l)}${zweiStunden(l.regen)}<sw-radar></sw-radar></div><div class="stapel">
       ${l.stunden.length ? html`<section class="k"><h2>Nächste 48 Stunden</h2><sw-stunden .stunden=${l.stunden} .grenze=${l.grenze}></sw-stunden></section>` : nothing}${siebenTage(l.tage)}
       <section class="k"><h2>Jetzt</h2>${l.seltsam.length ? html`<p class="fehler">${l.seltsam.join(" und ")} von deinem Gerät passt nicht zur Umgebung und zählt gerade nicht.</p>` : nothing}${WERTE.filter(([w]) => l.werte[w] && !(w === "regen" && (l.werte.regenrate || l.werte.regensumme))).map(([w, t, i, f, s]) => { const x = l.werte[w]; return html`<div class="z">${glas(i, f, 34)}<div class="w1"><b>${t}</b><span class="mm">${x.von}${x.art === "messung" ? `, ${uhr(x.zeit)} Uhr` : ""}</span></div><b class="wert">${s(x.wert)}</b></div>`; })}</section>
-      ${this.admin ? html`<div class="r um"><button class="b w1" @click=${weg("wetter/warnungen")}>${linie("schild")}Eigene Warnungen</button><button class="b w1" @click=${weg("wetter/plaetze")}>${linie("zahn")}Quellen</button></div>` : nothing}
+      ${this.admin ? html`<div class="r um"><button class="b w1" @click=${weg("wetter/warnungen")}>${linie("schild")}Eigene Warnungen</button><button class="b w1" @click=${weg("melden")}>${linie("ton")}Meldungen</button><button class="b w1" @click=${weg("wetter/plaetze")}>${linie("zahn")}Quellen</button></div>` : nothing}
       <p class="mm mitte">Quelle: Deutscher Wetterdienst${l.quellen.length > 1 ? " und BBK (NINA)" : ""}${l.station ? `. Messwerte von ${l.station.name}, ${z(l.station.km)} km entfernt` : ""}</p></div></div>`;
   }
   // ---- Beim ersten Mal: ein Platz nach dem anderen
@@ -76,7 +77,7 @@ class Wetter extends Seite {
   private plaetze() {
     return html`<div class="schmal stapel">${this.d.plaetze.map((p: any) => { const x = p.inhalt; return html`<a class="k karte ${x ? "" : "frei"}" href="/wetter/platz/${p.id}" @click=${weg("wetter/platz/" + p.id)}>${glas(BILD[p.id], x ? BLAU : GRAU, 46)}
         <div class="w1"><span class="mm">${p.titel}${p.pflicht ? "" : ", freiwillig"}</span><b>${x ? x.name : "frei"}</b></div>${x ? platzStand(x) : linie("plus", 24)}</a>`; })}
-      <section class="k"><div class="z erst">${linie("uhr")}<span class="mm w1">Handy und Wandtablet kommen dazu, sobald der Server Meldungen schickt.</span></div></section></div>`;
+      <a class="k karte" href="/melden" @click=${weg("melden")}>${glas("ton", GELB, 46)}<div class="w1"><span class="mm">Wohin er meldet</span><b>Handys und Wandtablet</b></div></a></div>`;
   }
 }
 const BILD: Record<string, Symbol> = { vorhersage: "wolke", schutz: "schild", station: "wind", regen: "tropfen" };

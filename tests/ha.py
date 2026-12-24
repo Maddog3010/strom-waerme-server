@@ -1,4 +1,5 @@
-"""Spielt die WebSocket-Schnittstelle von Home Assistant. Befehle, die etwas ändern könnten, lassen den Test scheitern."""
+"""Spielt die WebSocket-Schnittstelle von Home Assistant. Befehle, die etwas ändern könnten, lassen den Test scheitern.
+Erlaubt sind nur Meldungen an Handys."""
 from aiohttp import web
 
 SCHLUESSEL = "gueltiger-schluessel-1234567890"
@@ -23,6 +24,9 @@ class HA:
                     e("sensor.ws_wind", "Station Garten Windgeschwindigkeit", "ws", klasse="wind_speed", wert="5", einheit="m/s"), e("sensor.ws_boe", "Station Garten Windböe", "ws", klasse="wind_speed", wert="10", einheit="m/s"), e("sensor.ws_rr", "Station Garten Regenrate", "ws", klasse="precipitation_intensity", wert="0", einheit="mm/h"),
                     e("binary_sensor.regen", "Regen Terrasse", None, "binary_sensor", "moisture", "off"), e("automation.poolpumpe", "Poolpumpe ein", None, "automation")]
         self.alle, self.befehle, self.ws, self.abo, self.ereignis, self.namen = [], [], None, None, [], [("c1", "fronius", "Fronius"), ("c2", "ecowitt", "Ecowitt")]
+
+        self.post, self.admin, self.knopf_id, self.dienst_fehler = [], True, 0, ""
+        self.dienste = {"notify": {"mobile_app_iphone_von_joerg": {}, "mobile_app_pixel_9": {}, "persistent_notification": {}, "notify": {}}, "light": {"turn_on": {}}}
 
     async def geh(self, req):
         ws = web.WebSocketResponse()
@@ -54,6 +58,20 @@ class HA:
                 r = [{"domain": b, "name": c} for _, b, c in self.namen]
             elif t == "get_states":
                 r = [x["_z"] for x in self.ent if not x["disabled_by"]] + [{"entity_id": "sensor.yaml_wert", "state": "7", "attributes": {"friendly_name": "Nur YAML"}}]
+            elif t == "get_services":
+                r = self.dienste
+            elif t == "call_service":
+                assert d["domain"] == "notify" and d["service"].startswith("mobile_app_"), d
+                if self.dienst_fehler:
+                    await ws.send_json({"id": i, "type": "result", "success": False, "error": {"code": "home_assistant_error", "message": self.dienst_fehler}})
+                    continue
+                self.post.append((d["service"], d["service_data"]))
+                r = {"context": {}, "response": None}
+            elif t == "subscribe_events" and d["event_type"] == "mobile_app_notification_action":
+                if not self.admin:
+                    await ws.send_json({"id": i, "type": "result", "success": False, "error": {"code": "unauthorized", "message": "Unauthorized"}})
+                    continue
+                self.knopf_id = i
             elif t == "subscribe_events":
                 self.ereignis.append(i)
             elif t == "subscribe_entities":
@@ -69,6 +87,9 @@ class HA:
     async def setze(self, i, wert):
         next(x for x in self.ent if x["entity_id"] == i)["_z"]["state"] = wert
         await self.ws.send_json({"id": self.abo, "type": "event", "event": {"c": {i: {"+": {"s": wert, "lc": 2.0}}}}})
+
+    async def knopf(self, aktion):
+        await self.ws.send_json({"id": self.knopf_id, "type": "event", "event": {"event_type": "mobile_app_notification_action", "data": {"action": aktion}}})
 
     async def geaendert(self):
         await self.ws.send_json({"id": self.ereignis[0], "type": "event", "event": {"event_type": "device_registry_updated"}})

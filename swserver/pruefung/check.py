@@ -6,6 +6,7 @@ Eine Prüfung liest nur und gibt Glieder zurück. Das erste Glied, das nicht sti
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import email.utils
 import json
 import re
@@ -23,10 +24,11 @@ from starter.sicherung import pruefe_datei
 
 from ..module import gefahren as gf
 from ..module import wetter
+from ..module.melden import in_ruhe
 
 FORM = 1
 MAX_ZEICHEN = 40_000
-GRUPPEN = {"anzeige": "Anzeige und Bedienung", "geraete": "Geräte und Verbindungen", "wetter": "Wetter und Warnungen", "server": "Server und Updates"}
+GRUPPEN = {"anzeige": "Anzeige und Bedienung", "geraete": "Geräte und Verbindungen", "wetter": "Wetter und Warnungen", "melden": "Meldungen", "server": "Server und Updates"}
 
 
 @dataclass
@@ -247,6 +249,106 @@ async def _(k, m):
             Glied("Regen", "in der Nähe" if x and x["regen_in_der_naehe"] else "keiner im Umkreis von 120 km. Dann ist die Karte leer.", True)]
 
 
+# ---------------------------------------------------------------- Meldungen. Namen von Handys stehen hier nie.
+ZU_MELDEN = {"titel": "Zu den Meldungen", "ziel": "melden"}
+
+
+def _an(k) -> list[Glied]:
+    m = k.meldestelle
+    e = [x for x in m.empfaenger() if x["an"]]
+    return [Glied("Betrieb", "leise, es geht nichts hinaus" if k.e["m_leise"] else "laut", not k.e["m_leise"], "einstellung", "Der Server ist noch leise. Er schreibt nur auf, was er gemeldet hätte.", ZU_MELDEN),
+            Glied("Handys", anzahl(len(e), "Handy bekommt Meldungen", "Handys bekommen Meldungen"), bool(e), "einstellung", "Es ist noch kein Handy ausgewählt.", ZU_MELDEN)]
+
+
+def _letzte(k, tage: int = 7) -> list[dict]:
+    return [{**x, "an": list(json.loads(x["an"]).values())} for x in k.sp.alle("SELECT * FROM meldung WHERE leise=0 AND zeit>? ORDER BY id DESC", int(time.time()) - tage * 86400)]
+
+
+@punkt("melden.ankommen", "Meldung kommt nicht an", "Handys, Home Assistant, letzte Zustellung")
+async def _(k, m):
+    r = [*_an(k), *_ha(k)]
+    ha, l = k.verb.ha, [x for y in _letzte(k) for x in y["an"]]
+    if ha and ha.leitung:
+        da = {x["dienst"] for x in await ha.handys()}
+        weg = sum(e["dienst"] not in da for e in k.meldestelle.empfaenger())
+        r.append(Glied("App", f"{weg} Handys kennt Home Assistant nicht mehr" if weg else "Home Assistant kennt alle Handys", not weg, "geraet", "Öffne die Home-Assistant-App auf dem Handy einmal. Kommt es nicht zurück, wähle es hier neu aus.", ZU_MELDEN))
+    fehlt = [x for x in l if x["stand"] == "fehlt"]
+    return [*r, Glied("Zustellung", f"{len(fehlt)} von {len(l)} in sieben Tagen gingen nicht hinaus" if fehlt else f"{len(l)} in sieben Tagen an Home Assistant übergeben", not fehlt, "geraet", "Home Assistant hat Meldungen nicht angenommen. Sieh dort im Protokoll nach „mobile_app“.", ZU_MELDEN),
+            Glied("Am Handy", "Ob es wirklich klingelt, sieht der Server nicht. Schick dir einen Test und prüfe die Mitteilungen der Home-Assistant-App.", None)]
+
+
+@punkt("melden.spaet", "Meldung kommt zu spät", "Vorhersage, Abruf, Stufe")
+async def _(k, m):
+    d = k.verb.laufend.get("dwd")
+    if not d:
+        return [Glied("Einrichtung", "Der DWD ist nicht verbunden", False, "einstellung", "Auf dem Platz „Vorhersage und Warnungen“ fehlt der DWD.", ZU_WETTER)]
+    ab = [e["ab"] for e in k.meldestelle.empfaenger() if e["an"]]
+    s = k.meldestelle.still(time.time())
+    return [Glied("Abruf", d.a_warn.fehler or f"Warnungen vor {dauer(time.time() - d.a_warn.gut)} geholt", d.a_warn.frisch and not d.a_warn.fehler, "geraet", d.a_warn.fehler),
+            Glied("Zurückgehalten", {"ruhe": "Gerade ist Ruhezeit", "stumm": "Heute ist stumm geschaltet"}.get(s, "nein"), not s, "einstellung", "Bis Stufe 2 wartet der Server das Ende ab. Unwetter kommen immer sofort.", ZU_MELDEN),
+            Glied("Stufe", f"Meldungen ab Stufe {min(ab)}" if ab else "kein Handy ausgewählt", bool(ab) and min(ab) < 3, "einstellung", "Dein Handy meldet erst Unwetter. Ab Stufe 2 kommt die Meldung früher.", ZU_MELDEN),
+            Glied("Vorlauf", "Vorwarnungen kommen bis zu 12 Stunden vorher, sobald Vorhersage oder DWD sie zeigen", True)]
+
+
+@punkt("melden.doppelt", "Dieselbe Warnung kommt doppelt", "Verlauf, andere Absender")
+async def _(k, m):
+    l = [x for x in _letzte(k) if x["art"] == "gefahr" and x["vorgang"]]
+    zwei = len(l) - len({(x["vorgang"], x["stufe"]) for x in l})
+    w = sum(x["art"] == "wieder" for x in _letzte(k))
+    return [Glied("Verlauf", f"{zwei} Warnungen kamen zweimal" if zwei else "jede Warnung kam je Stufe einmal", not zwei, "programm"),
+            Glied("Erinnert", f"{w}-mal, weil niemand „Verstanden“ getippt hat" if w else "nie", True),
+            Glied("Andere Absender", "Läuft Modul 9 in Home Assistant noch, meldet es zusätzlich. Schalte dort die Meldungen aus. Auch die Apps von DWD und NINA melden selbst.", None)]
+
+
+@punkt("melden.ruhe", "Meldung kam in der Ruhezeit", "Uhrzeit, Stufe, Zeitzone")
+async def _(k, m):
+    e = k.e
+    l = [x for x in _letzte(k) if x["stufe"] < 3 and x["art"] != "probe" and in_ruhe(e["m_ruhe_von"], e["m_ruhe_bis"], dt.datetime.fromtimestamp(x["zeit"], e.zone))]
+    return [Glied("Ruhezeit", f"{e['m_ruhe_von']} bis {e['m_ruhe_bis']} Uhr" if e["m_ruhe_an"] else "ist aus", e["m_ruhe_an"], "einstellung", "Die Ruhezeit ist ausgeschaltet.", ZU_MELDEN),
+            Glied("Zeitzone", str(e["zeitzone"]), True), Glied("Verlauf", f"{len(l)} Meldungen unter Stufe 3 in dieser Zeit" if l else "in sieben Tagen keine unter Stufe 3", not l, "einstellung", "Diese Meldungen kamen vermutlich, bevor du die Ruhezeit geändert hast.", ZU_MELDEN),
+            Glied("Unwetter", "Ab Stufe 3 meldet der Server auch in der Ruhezeit. Das ist Absicht.", True)]
+
+
+@punkt("melden.erinnerung", "Erinnerung bleibt aus", "Schalter, Grenze, Vorhersage")
+async def _(k, m):
+    l = k.meldestelle.erinnerungen()
+    g = wetter.lage(k)
+    an = [x for x in l if x["an"]]
+    r = [*_an(k), Glied("Erinnerungen", f"{len(an)} von {len(l)} sind an" if l else "noch keine angelegt", bool(an), "einstellung", "Es ist keine Erinnerung eingeschaltet.", ZU_MELDEN),
+         Glied("Empfänger", "mindestens ein Handy will Erinnerungen" if any(e["an"] and e["erinnern"] for e in k.meldestelle.empfaenger()) else "kein Handy will Erinnerungen", any(e["an"] and e["erinnern"] for e in k.meldestelle.empfaenger()), "einstellung", "Schalte Erinnerungen bei einem Handy ein.", ZU_MELDEN),
+         Glied("Vorhersage", "ist da" if g["bereit"] and g["stunden"] else "fehlt gerade", bool(g["bereit"] and g["stunden"]), "geraet", "Ohne Vorhersage weiß der Server nicht, wann er erinnern soll.")]
+    n = sum(k.meldestelle.faellig(x, g, time.time()) is not None for x in an) if g["bereit"] else 0
+    return [*r, Glied("Grenzen", f"{n} davon trifft gerade zu" if n else "Keine Grenze wird in der nächsten Zeit erreicht. Dann bleibt es still.", True)]
+
+
+@punkt("melden.viele", "Zu viele Meldungen", "Zählung, Stufe, Grenzen")
+async def _(k, m):
+    l = [x for x in _letzte(k) if x["an"]]
+    art = {"gefahr": "Warnungen", "wieder": "Wiederholungen", "nina": "NINA", "regen": "Regen", "ende": "Entwarnungen", "erinnerung": "Erinnerungen", "ausfall": "Ausfälle"}
+    z = {a: sum(x["art"] == a for x in l) for a in art}
+    return [Glied("Sieben Tage", ", ".join(f"{n} {art[a]}" for a, n in z.items() if n) or "keine Meldung", len(l) <= 21, "einstellung", "Das sind mehr als drei am Tag. Höhere Stufe, höhere Grenzen oder weniger Arten machen es ruhiger.", ZU_MELDEN),
+            Glied("Stufe", ", ".join(f"ab {e['ab']}" for e in k.meldestelle.empfaenger() if e["an"]) or "kein Handy ausgewählt", all(e["ab"] > 1 for e in k.meldestelle.empfaenger() if e["an"]), "einstellung", "Ein Handy meldet schon ab Stufe 1. Ab Stufe 2 wird es ruhiger.", ZU_MELDEN)]
+
+
+@punkt("melden.tablet", "Tablet zeigt keine Warnung", "Tablets, Stufe, Live-Verbindung")
+async def _(k, m):
+    t = [b["id"] for b in k.benutzer.liste() if b["rolle"] == "tablet"]
+    offen = sum(b in t for b in k.hoerer.values())
+    s = k.e["m_tablet"]
+    return [Glied("Tablet", anzahl(len(t), "Tablet eingerichtet", "Tablets eingerichtet"), bool(t), "einstellung", "Lege unter Benutzer ein Tablet an und gib dort den Code ein.", {"titel": "Zu den Benutzern", "ziel": "benutzer"}),
+            Glied("Betrieb", "leise, es erscheint nichts" if k.e["m_leise"] else "laut", not k.e["m_leise"], "einstellung", "Der Server ist noch leise. Auch das Tablet zeigt dann keine Vollbild-Warnung.", ZU_MELDEN),
+            Glied("Vollbild", f"ab Stufe {s}" if s else "ist aus", bool(s), "einstellung", "Die Vollbild-Warnung ist ausgeschaltet.", ZU_MELDEN),
+            Glied("Live-Verbindung", f"{offen} offen" if offen else "kein Tablet hat die Seite gerade offen", bool(offen), "geraet", "Am Tablet ist die Seite geschlossen oder das WLAN weg. Öffne sie dort und stelle den Bildschirm auf „immer an“.")]
+
+
+@punkt("melden.verstanden", "„Verstanden“ wirkt nicht", "Knöpfe, Schlüssel, offene Warnungen")
+async def _(k, m):
+    h = k.verb.ha
+    return [*_ha(k), Glied("Knopf in der Meldung", "Home Assistant leitet ihn weiter" if h and h.knoepfe else "fehlt, weil der Zugriffsschlüssel keinem Admin gehört", bool(h and h.knoepfe), "einstellung", "Home Assistant verrät Knöpfe aus Meldungen nur Admins. Tippe auf die Meldung und dann im Wetter auf „Verstanden“, oder verbinde mit dem Schlüssel eines Admins.", {"titel": "Verbindung ansehen", "ziel": "verbindungen/ha"}),
+            Glied("Offen", anzahl(sum(x["ok"] < x["stufe"] and bool(x.get("da")) for x in k.meldestelle.vorgaenge), "Warnung wartet auf „Verstanden“", "Warnungen warten auf „Verstanden“"), True),
+            Glied("Steigt die Stufe", "meldet sich dieselbe Gefahr noch einmal. Das ist Absicht.", True)]
+
+
 # ---------------------------------------------------------------- Server und Updates
 @punkt("server.erreichbar", "Server ist zeitweise nicht erreichbar", "Starter, Abstürze, Verbindung", "seite")
 async def _(k, m):
@@ -361,6 +463,7 @@ def _privates(k) -> list[tuple[str, str]]:
         r.append((urlsplit(ha.url).hostname or "", "<Adresse>"))
     for g in k.verb.gewaehlt():
         r += [(g["name"], "<Gerät>"), (g["raum"], "<Raum>")]
+    r += [(e["name"], "<Handy>") for e in k.meldestelle.empfaenger()]
     return sorted({x for x in r if len(x[0]) > 2}, key=lambda x: (-len(x[0]), x[1] != "<Ort>", x))
 
 
@@ -404,7 +507,7 @@ def bericht(k, r: dict, mess: dict) -> dict:
     nummer = "FC-" + "".join(secrets.choice(ALPHABET) for _ in range(4))
     while k.sp.eine("SELECT 1 x FROM bericht WHERE nummer=?", nummer):
         nummer = "FC-" + "".join(secrets.choice(ALPHABET) for _ in range(4))
-    prot = [{"zeit": p["zeit"], "art": p["art"], "text": p["text"], "weil": "" if p["art"] in ("verbindung", "geraet") else p["weil"]} for p in k.p.lies(0, 25) if p["art"] != "anmeldung"]
+    prot = [{"zeit": p["zeit"], "art": p["art"], "text": p["text"], "weil": "" if p["art"] in ("verbindung", "geraet", "meldung") else p["weil"]} for p in k.p.lies(0, 25) if p["art"] != "anmeldung"]
     b = {"form": FORM, "nummer": nummer, "zeit": int(time.time()), "version": k.version, "laeuft": k.laeuft_auf, "punkt": r["punkt"], "titel": r["titel"], "ergebnis": r["ergebnis"],
          "kette": r["kette"], "gemessen": mess, "einstellungen": {x: v for x, v in k.e.alle().items() if x != "zeitzone"},
          "verbindungen": [{"art": v["art"], "stand": v["stand"]["art"], "text": v["stand"]["text"]} for v in k.verb.uebersicht()["verbindungen"]], "geraete": [{"art": g["art"], "stand": g["stand"]} for g in k.verb.uebersicht()["geraete"]][:60],

@@ -1,5 +1,16 @@
 # Änderungen
 
+## 0.1.3
+
+- Neu: Meldungen aufs Handy. Über die Home-Assistant-App, für jedes Handy einzeln einstellbar. Jede Gefahr meldet sich einmal je Stufe.
+- Neu: „Verstanden“ und „Heute stumm“. Ab Stufe 3 erinnert der Server bis zu dreimal, bis jemand bestätigt.
+- Neu: Erinnerungen. „Markise einfahren“ oder ein eigener Text. Den Zeitpunkt bestimmt das Wetter.
+- Neu: Wandtablet. Alles auf einen Blick, und bei Unwetter füllt die Warnung den ganzen Bildschirm.
+- Neu: Leiser Start. Der Server schreibt erst nur auf, was er gemeldet hätte, bis du ihn laut schaltest.
+- Neu: Probealarm mit Stufe 1 bis 4 und acht neue Punkte im Fehler-Check.
+- Geändert: Updates warten nachts, wenn gerade eine Warnung ab Stufe 2 gilt oder bald beginnt.
+- Geändert: Für die Meldungen ruft der Server in Home Assistant den Meldedienst deiner Handys auf. Sonst liest er dort weiter nur.
+
 ## 0.1.2
 
 - Neu: Eigene Warnungen. Sturm, Gewitter, Starkregen, Frost, Glätte und Hitze aus deinen Messwerten, der Vorhersage und dem Radar. Die Grenzen bestimmst du.

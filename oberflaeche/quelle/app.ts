@@ -6,10 +6,11 @@ import { merkeVon, messung } from "./hilfe.js";
 import "./seiten.js";
 import "./verbindungen.js";
 import "./wetter.js";
+import { alarm } from "./melden.js";
 import "./tor.js";
 import type { Symbol } from "./symbole.js";
 
-const TITEL: Record<string, string> = { heute: "Heute", wetter: "Wetter", verbindungen: "Verbindungen", geraet: "Gerät", protokoll: "Protokoll", einstellen: "Einstellen", updates: "Update-Center", check: "Fehler-Check", tickets: "Tickets", benutzer: "Benutzer", sicherungen: "Sicherungen" };
+const TITEL: Record<string, string> = { heute: "Heute", wetter: "Wetter", melden: "Meldungen", verbindungen: "Verbindungen", geraet: "Gerät", protokoll: "Protokoll", einstellen: "Einstellen", updates: "Update-Center", check: "Fehler-Check", tickets: "Tickets", benutzer: "Benutzer", sicherungen: "Sicherungen" };
 const NAV: [string, string, Symbol, string, string][] = [["heute", "Heute", "haus", "#6f97e8", ""], ["wetter", "Wetter", "wind", "#38bdf8", ""], ["protokoll", "Protokoll", "liste", "#94a3b8", "nurgross"], ["einstellen", "Einstellen", "zahn", "#2dd4bf", ""]];
 // Unterseiten: Titel und wohin „Zurück“ führt
 const UNTER: Record<string, [string, string]> = { "verbindungen/ha": ["Home Assistant", "verbindungen"], "verbindungen/geraete": ["Geräte auswählen", "verbindungen"], "verbindungen/dienst": ["Dienst verbinden", "verbindungen"], "verbindungen/ort": ["Dein Ort", "verbindungen"],
@@ -51,15 +52,17 @@ class App extends LitElement {
     if (!TITEL[seite] || (s.wer.rolle === "tablet" && !["heute", "wetter", "einstellen"].includes(seite)) || (seite === "sicherungen" && s.wer.rolle !== "admin")) seite = "heute";
     if (seite === "wetter" && rest.length && s.wer.rolle !== "admin") rest = [];
     const nav = NAV.some((n) => n[0] === seite) && seite !== "protokoll" ? seite : "einstellen", teil = decodeURIComponent(rest.join("/"));
-    const unter = !["heute", "wetter", "einstellen"].includes(seite) || !!rest.length, hier = UNTER[`${seite}/${rest[0]}`], tag = unsafeStatic("sw-" + seite);
+    const unter = !["heute", "wetter", "einstellen"].includes(seite) || !!rest.length, hier = UNTER[`${seite}/${rest[0]}`], wand = seite === "heute" && s.wer.rolle === "tablet", tag = unsafeStatic(wand ? "sw-wand" : "sw-" + seite);
+    const ruf = s.wer.rolle === "tablet" ? s.alarm : null;
     const titel = hier?.[0] ?? (seite === "tickets" ? (rest[0] ? "Ticket" : "Meine Tickets") : TITEL[seite]);
     document.title = `${titel} · Strom & Wärme`;
-    return html`<div class="zimmer"></div><div class="app"><nav class="k leiste" aria-label="Hauptmenü"><img src="/logo.svg" alt="">${NAV.filter((n) => n[0] !== "protokoll" || s.wer!.rolle !== "tablet").map(([z, t, i, f, k]) => {
+    return html`<div class="zimmer"></div><div class="app ${wand ? "an-der-wand" : ""}" ?inert=${!!ruf}><nav class="k leiste" aria-label="Hauptmenü"><img src="/logo.svg" alt="">${NAV.filter((n) => n[0] !== "protokoll" || s.wer!.rolle !== "tablet").map(([z, t, i, f, k]) => {
         const an = seite === "protokoll" ? z === "protokoll" : z === nav;
         return html`<a href="/${z === "heute" ? "" : z}" class="${k} ${z === "einstellen" && (s.update || s.antworten) ? "punkt" : ""}" aria-current=${an ? "page" : nothing} @click=${weg(z)}>${glas(i, f, 32)}${t}</a>`; })}</nav>
       <header class="kopf">${unter ? html`<button class="b rund" aria-label="Zurück" @click=${() => geh(hier?.[1] ?? (seite === "geraet" ? "verbindungen" : rest[0] ? seite : "einstellen"))}>${linie("zurueck")}</button>` : nothing}<h1 tabindex="-1">${titel}</h1></header>
       <main>${statisch`<${tag} .stand=${s} .teil=${teil}></${tag}>`}
         ${s.wer.rolle !== "tablet" && !["check", "tickets"].includes(seite) ? html`<p class="fussnote"><button class="b" @click=${weg("check")}>Stimmt etwas nicht?</button></p>` : nothing}</main></div>
+      ${ruf ? alarm(ruf, () => this.hole()) : nothing}
       ${this.misst ? html`<div class="k aufnahme r" role="status">${glas("lupe", "#fb923c", 42)}<b class="w1">${this.misst}</b></div>` : nothing}
       <div role="status">${this.toast ? html`<div class="toast">${this.toast}</div>` : nothing}</div>`;
   }

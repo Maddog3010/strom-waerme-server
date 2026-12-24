@@ -202,4 +202,12 @@ class Updates:
             if e["suchen"]:
                 await self.pruefen()
                 if v := self.darf_von_selbst():
-                    self.installieren(v, "Server", "nachts von selbst, so eingestellt")
+                    if warum := self.k.meldestelle.unruhig():
+                        sp.setze("update.wartet", int(time.time()) + 4 * 3600)
+                        self.k.p.schreib("Server", "update", f"{v} wartet, bis es ruhig ist", warum)
+                    else:
+                        self.installieren(v, "Server", "nachts von selbst, so eingestellt")
+        elif (bis := sp.wert("update.wartet", 0)) and not self.k.meldestelle.unruhig():
+            sp.setze("update.wartet", 0)
+            if time.time() < bis and (v := self.darf_von_selbst()):
+                self.installieren(v, "Server", "nachts von selbst, nach einer Warnung")

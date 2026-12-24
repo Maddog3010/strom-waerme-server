@@ -61,6 +61,14 @@ PERIODE = re.compile(r"\b(tag|heute|day|daily|today|täglich)\b", re.I)
 VERBRAUCH = re.compile(r"verbrauch|consum|usage", re.I)
 
 
+def platt(s: str) -> str:
+    """So schreibt Home Assistant Namen in Diensten: ohne Umlaute und klein."""
+    import unicodedata
+    for a, b in (("ä", "a"), ("ö", "o"), ("ü", "u"), ("ß", "ss")):
+        s = s.lower().replace(a, b)
+    return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+
+
 def zahlwert(zustand: object) -> float | None:
     try:
         v = float(str(zustand))

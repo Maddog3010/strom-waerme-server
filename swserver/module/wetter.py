@@ -227,6 +227,8 @@ class Waechter:
         liste = alle_gefahren(k, platz, dwd, jetzt)
         self._tagebuch(jetzt, temp, boe, rate, liste)
         self._protokoll(liste, dwd)
+        if dwd.a_warn.gut and dwd.stunden:
+            k.meldestelle.schritt(lage(k), jetzt)
 
     def _tagebuch(self, jetzt: float, temp, boe, rate, liste: list[dict]) -> None:
         tag = dt.datetime.fromtimestamp(jetzt, self.k.e.zone).date().isoformat()

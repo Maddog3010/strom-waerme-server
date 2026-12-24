@@ -6,7 +6,7 @@ const GRUEN = "#34d399", TUERKIS = "#2dd4bf", ORANGE = "#fb923c", BLAU = "#60a5f
 
 // ---------------------------------------------------------------- Heute
 class Heute extends Seite {
-  hoert = ["updates", "sicherungen", "tickets", "verbindungen", "werte"];
+  hoert = ["updates", "sicherungen", "tickets", "verbindungen", "werte", "melden"];
   async hole() { return { ...(await ruf("uebersicht")), w: await ruf("module/wetter"), u: this.wer.rolle === "tablet" ? null : await ruf("updates") }; }
   inhalt() {
     const { u } = this.d, neu = u?.neu && !u.neu.uebersprungen ? u.neu : null, e = u?.ergebnis, zeig = e && e.zeit > u.gesehen && this.admin && (e.zurueck || !e.ok);
@@ -27,13 +27,14 @@ class Heute extends Seite {
 
 // ---------------------------------------------------------------- Einstellen
 class Einstellen extends Seite {
-  hoert = ["updates", "sicherungen", "tickets", "einstellungen"];
+  hoert = ["updates", "sicherungen", "tickets", "einstellungen", "melden"];
   async hole() { return ruf("uebersicht"); }
   private karte = (z: string, i: Symbol, f: string, t: string, u: string, neu: unknown = nothing) => html`<a class="k karte" href="/${z}" @click=${weg(z)}>${glas(i, f, 46)}<div class="w1"><b>${t}</b><span class="mm">${u}</span></div>${neu}</a>`;
   inhalt() {
     const g = (k: "design" | "glas" | "bewegung") => (v: string) => { geraet.setze(k, v); this.requestUpdate(); }, s = this.stand;
     return html`<div class="stapel">${this.wer.rolle === "tablet" ? nothing : html`<div class="g3">
       ${this.karte("verbindungen", "link", GELB, "Verbindungen", "Home Assistant, DWD, NINA")}
+      ${this.karte("melden", "ton", "#f472b6", "Meldungen", "Handys, Wandtablet, Erinnerungen", this.d.leise ? chip("leise", GELB) : nothing)}
       ${this.karte("updates", "runter", TUERKIS, "Update-Center", s.version, s.update ? chip("neu", BLAU) : nothing)}
       ${this.karte("check", "lupe", ORANGE, "Fehler-Check", "prüft und erklärt")}
       ${this.karte("tickets", "brief", BLAU, "Meine Tickets", "anonym fragen und melden", s.antworten ? chip(s.antworten, BLAU) : nothing)}

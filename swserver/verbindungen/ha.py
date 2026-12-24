@@ -1,6 +1,7 @@
 """Home Assistant als Quelle: Geräteliste wie unter „Geräte & Dienste“ und laufende Werte der ausgewählten Geräte.
 
-Der Server liest nur. Jeder Befehl, der nicht in ERLAUBT steht, wird abgewiesen, bevor er das Haus verlässt.
+Der Server schaltet nichts. Jeder Befehl, der nicht in ERLAUBT steht, wird abgewiesen, bevor er das Haus verlässt.
+Einzige Ausnahme sind Meldungen an Handys mit der Home-Assistant-App (notify.mobile_app_…).
 """
 from __future__ import annotations
 
@@ -15,7 +16,8 @@ import aiohttp
 from . import arten
 from .dienst import LOG, Stoerung
 
-ERLAUBT = {"config_entries/get", "manifest/list", "config/device_registry/list", "config/entity_registry/list", "config/area_registry/list", "get_states", "subscribe_entities", "subscribe_events", "unsubscribe_events"}
+ERLAUBT = {"config_entries/get", "manifest/list", "config/device_registry/list", "config/entity_registry/list", "config/area_registry/list", "get_states", "subscribe_entities", "subscribe_events", "unsubscribe_events", "get_services"}
+HANDY = re.compile(r"mobile_app_[a-z0-9_]{1,80}")
 UNGEEIGNET = {"automation", "script", "scene", "update", "button", "event", "zone", "conversation", "tts", "stt", "todo", "persistent_notification", "tag", "image", "ai_task"}
 MAX_NACHRICHT = 64 * 1024 * 1024
 
@@ -88,7 +90,7 @@ class Leitung:
             self.offen.clear()
 
     async def frage(self, typ: str, abo=None, **x):
-        if typ not in ERLAUBT:
+        if typ not in ERLAUBT and not (typ == "call_service" and x.get("domain") == "notify" and HANDY.fullmatch(str(x.get("service"))) and set(x) == {"domain", "service", "service_data"}):
             raise PermissionError(typ)
         self.nr += 1
         i, f = self.nr, asyncio.get_running_loop().create_future()
@@ -125,6 +127,7 @@ class HA:
         self.zustand_zeit = 0.0
         self.live: dict[str, dict] = {}
         self.abo: tuple[int, tuple] | None = None
+        self.knoepfe = False                      # Antworten aus Handy-Meldungen gibt es nur mit Admin-Schlüssel
         self.neu_laden = asyncio.Event()
         self.neu_waehlen = asyncio.Event()
 
@@ -167,6 +170,11 @@ class HA:
         self.version = l.version
         for e in ("device_registry_updated", "entity_registry_updated", "area_registry_updated"):
             await l.frage("subscribe_events", abo=lambda _: self.neu_laden.set(), event_type=e)
+        try:
+            await l.frage("subscribe_events", abo=lambda e: self.k.meldestelle.antwort(str((e.get("data") or {}).get("action", ""))), event_type="mobile_app_notification_action")
+            self.knoepfe = True
+        except Stoerung:
+            self.knoepfe = False
         self.neu_laden.set()
         while True:
             if self.neu_laden.is_set():
@@ -215,6 +223,20 @@ class HA:
             raise Stoerung(self.fehler or "Home Assistant wird gerade verbunden. Versuche es gleich noch einmal.")
         if time.time() - self.zustand_zeit > 10:
             await self._zustand(self.leitung)
+
+    # ---- Handys
+    async def handys(self) -> list[dict]:
+        """Alle Handys mit der Home-Assistant-App, die Meldungen annehmen."""
+        if not self.leitung:
+            raise Stoerung(self.fehler or "Home Assistant wird gerade verbunden. Versuche es gleich noch einmal.")
+        d = (await self.leitung.frage("get_services")).get("notify") or {}
+        namen = {re.sub(r"[^a-z0-9]+", "_", arten.platt(self._name(g))).strip("_"): self._name(g) for g in self.geraete.values()}
+        return sorted(({"dienst": s, "name": namen.get(s[11:]) or s[11:].replace("_", " ").title()} for s in d if HANDY.fullmatch(s)), key=lambda x: x["name"].lower())
+
+    async def sende(self, dienst: str, daten: dict) -> None:
+        if not self.leitung:
+            raise Stoerung("Home Assistant ist gerade nicht verbunden.")
+        await self.leitung.frage("call_service", domain="notify", service=dienst, service_data=daten)
 
     # ---- Laufende Werte
     async def _abonniere(self, l: Leitung) -> None:
