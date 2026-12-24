@@ -8,7 +8,7 @@ import time
 from . import arten, orte
 from .dienst import LOG, Stoerung
 from .dwd import DWD
-from .ha import HA, Leitung, adresse
+from .ha import HA, SUPERVISOR, Leitung, adresse, direkt, schluessel_von_ha
 from .nina import NINA
 
 DIENSTE = {"dwd": DWD, "nina": NINA}
@@ -69,6 +69,12 @@ class Verwaltung:
         l = await Leitung.auf(self.k.http, url, schluessel)
         await l.ws.close()
         await self._speichere("ha", url, schluessel, wer)
+
+    async def verbinde_direkt(self, wer: str) -> None:
+        """Als HA-App: ein Tipp, ohne Adresse und Schlüssel."""
+        l = await direkt(self.k.http)
+        await l.ws.close()
+        await self._speichere("ha", SUPERVISOR, "", wer)
 
     async def verbinde_dienst(self, art: str, ort_id: str, wer: str) -> None:
         if art not in DIENSTE:
@@ -226,5 +232,5 @@ class Verwaltung:
     def uebersicht(self) -> dict:
         da = {v["art"]: v for v in self.sp.alle("SELECT art, adresse FROM verbindung")}
         ha = self.ha
-        return {"ort": self.ort, "verbindungen": [{"art": a, "name": NAMEN[a], "adresse": v["adresse"], "stand": self.laufend[a].stand() if a in self.laufend else {"art": "verbindet", "text": "", "zeit": 0}} for a, v in da.items()],
+        return {"direkt": self.k.als_ha_app and bool(schluessel_von_ha()), "ort": self.ort, "verbindungen": [{"art": a, "name": NAMEN[a], "adresse": "" if v["adresse"] == SUPERVISOR else v["adresse"], "direkt": v["adresse"] == SUPERVISOR, "stand": self.laufend[a].stand() if a in self.laufend else {"art": "verbindet", "text": "", "zeit": 0}} for a, v in da.items()],
                 "ha": {"geraete": len(ha.geraete), "version": ha.version, "geladen": bool(ha.geladen)} if ha else None, "geraete": [self.zeige(g) for g in self.gewaehlt()]}

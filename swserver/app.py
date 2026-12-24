@@ -55,12 +55,15 @@ class Kern:
         self.seit = time.time()
         self.lauf = os.environ.get("SW_LAUF", "")
         self.laeuft_auf = os.environ.get("SW_LAEUFT_AUF", "unbekannt")[:20]
+        self.als_ha_app = self.laeuft_auf == "ha"
         self.sp = Speicher(self.daten / "strom-waerme.db")
         self.p, self.e, self.benutzer = Protokoll(self.sp), Einstellungen(self.sp), Benutzer(self.sp)
         self.http: aiohttp.ClientSession = None  # type: ignore[assignment]
         self.updates, self.worker = Updates(self), Worker(self)
         self.hoerer: dict[web.WebSocketResponse, int] = {}
         self.dienste_fehler: list[str] = []
+        if self.als_ha_app and os.environ.get("SW_KANAL") in ("beta", "stabil"):
+            self.e.setze({"kanal": os.environ["SW_KANAL"]})             # in Home Assistant entscheidet die gewählte App
         self.verb, self.module = Verwaltung(self), Module(self)
         self.waechter, self.meldestelle = wetter.Waechter(self), Meldestelle(self)
         self._werte_uhr: asyncio.TimerHandle | None = None
@@ -195,7 +198,7 @@ async def gesund(req):
 @r.get("/api/stand")
 async def stand(req):
     k = req.app[K]
-    d = {"eingerichtet": k.benutzer.eingerichtet, "wer": req["wer"], "version": k.version}
+    d = {"eingerichtet": k.benutzer.eingerichtet, "wer": req["wer"], "version": k.version, "laeuft_auf": k.laeuft_auf}
     if req["wer"]:
         s = k.updates.stand()
         d.update(update=bool(s["neu"] and not s["neu"]["uebersprungen"]), antworten=k.worker.ungelesen() if req["wer"]["rolle"] != "tablet" else 0, alarm=k.meldestelle.alarm())
@@ -284,6 +287,25 @@ async def tablet_code(req):
 
 
 # ---------------------------------------------------------------- Übersicht, Einstellungen, Protokoll
+def erste_schritte(k: Kern) -> list[dict]:
+    """Was nach der Installation noch fehlt. Leer, wenn alles erledigt oder ausgeblendet ist."""
+    if k.sp.wert("schritte.weg"):
+        return []
+    l = [("wetter", "Wetter einrichten", "Dein Ort genügt", "wetter", wetter.lage(k)["bereit"]),
+         ("ha", "Home Assistant verbinden", "Für Handys und eigene Sensoren", "verbindungen/ha", bool(k.sp.eine("SELECT 1 FROM verbindung WHERE art='ha'"))),
+         ("handy", "Handy auswählen", "Damit dich Warnungen erreichen", "melden", bool(k.meldestelle.empfaenger())),
+         ("laut", "Laut schalten", "Nach ein paar Tagen Zusehen", "melden", not k.e["m_leise"])]
+    return [] if all(x[4] for x in l) else [{"id": i, "titel": t, "text": u, "ziel": z, "fertig": f} for i, t, u, z, f in l]
+
+
+@r.post("/api/schritte/weg")
+@admin
+async def schritte_weg(req):
+    await daten(req)
+    req.app[K].sp.setze("schritte.weg", True)
+    return gut()
+
+
 @r.get("/api/uebersicht")
 @darf()
 async def uebersicht(req):
@@ -291,7 +313,7 @@ async def uebersicht(req):
     s, p = sicherung.liste(k.daten / "sicherungen"), shutil.disk_usage(k.daten)
     belegt = sum(f.stat().st_size for o in ("programm", "sicherungen", "pakete") for f in (k.daten / o).rglob("*") if f.is_file()) + k.sp.pfad.stat().st_size
     ab = [a for a in lies_json(k.daten / "starter" / "abstuerze.json", []) or [] if time.time() - a["zeit"] < 86400]
-    return gut(leise=k.e["m_leise"], seit=int(k.seit), version=k.version, laeuft_auf=k.laeuft_auf, abstuerze=len(ab), sicherung=s[0]["zeit"] if s else 0, belegt=belegt, frei=p.free, gesamt=p.total)
+    return gut(schritte=erste_schritte(k) if req["wer"]["rolle"] == "admin" else [], leise=k.e["m_leise"], seit=int(k.seit), version=k.version, laeuft_auf=k.laeuft_auf, abstuerze=len(ab), sicherung=s[0]["zeit"] if s else 0, belegt=belegt, frei=p.free, gesamt=p.total)
 
 
 @r.get("/api/einstellungen")
@@ -426,7 +448,9 @@ async def ort_setzen(req):
 @admin
 async def verbinden(req):
     k, d, art, wer = req.app[K], await daten(req), req.match_info["art"], req["wer"]["name"]
-    if art == "ha":
+    if art == "ha" and d.get("direkt") is True:
+        await k.verb.verbinde_direkt(wer)
+    elif art == "ha":
         await k.verb.verbinde_ha(text(d, "adresse"), text(d, "schluessel"), wer)
     else:
         await k.verb.verbinde_dienst(art, text(d, "ort"), wer)

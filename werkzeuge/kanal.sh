@@ -7,8 +7,10 @@ O="$(mktemp -d)"
 git fetch -q origin kanal && git --work-tree="$O" checkout -q FETCH_HEAD -- . && git reset -q || true
 cp "dist/$K.json" "$O/$K.json"
 cp "dist/strom-waerme-$V-$K.swupdate" "$O/$K.swupdate"
+[ -z "${HA_APP:-}" ] || python3 -m werkzeuge.ha_app "$K" "$O"          # die App für Home Assistant, erst jetzt ist das Abbild da
 export GIT_INDEX_FILE="$O/.index"
 git --work-tree="$O" add -f "$O"/*.json "$O"/*.swupdate
+[ ! -e "$O/repository.yaml" ] || git --work-tree="$O" add -f "$O"/repository.yaml "$O"/strom_waerme*
 C="$(git -c user.name=strom-waerme -c user.email=noreply@github.com commit-tree "$(git write-tree)" -m "$K: $V")"
 git push -qf origin "$C:refs/heads/kanal"
 echo "$K steht auf $V"

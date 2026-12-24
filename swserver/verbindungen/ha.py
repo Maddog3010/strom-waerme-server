@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import time
 from urllib.parse import urlsplit, urlunsplit
@@ -20,6 +21,14 @@ ERLAUBT = {"config_entries/get", "manifest/list", "config/device_registry/list",
 HANDY = re.compile(r"mobile_app_[a-z0-9_]{1,80}")
 UNGEEIGNET = {"automation", "script", "scene", "update", "button", "event", "zone", "conversation", "tts", "stt", "todo", "persistent_notification", "tag", "image", "ai_task"}
 MAX_NACHRICHT = 64 * 1024 * 1024
+
+
+SUPERVISOR = os.environ.get("SW_SUPERVISOR_URL", "http://supervisor/core")        # so erreicht eine HA-App ihr Home Assistant, ohne Adresse und ohne Schlüssel
+
+
+def schluessel_von_ha() -> str:
+    """Der Schlüssel des Supervisors. Er wechselt bei jedem Start und wird deshalb nie gespeichert."""
+    return os.environ.get("SUPERVISOR_TOKEN", "")
 
 
 def adresse(s: str) -> str:
@@ -56,6 +65,8 @@ class Leitung:
         except aiohttp.ClientConnectorDNSError as err:
             raise Stoerung("Der Name von Home Assistant wird nicht gefunden. Nimm die IP-Adresse, zum Beispiel 192.168.1.5:8123.") from err
         except aiohttp.WSServerHandshakeError as err:
+            if err.status in (502, 503):
+                raise Stoerung("Home Assistant startet gerade.") from err
             raise Stoerung("Home Assistant sperrt diesen Server gerade. Prüfe dort die Datei ip_bans.yaml." if err.status == 403 else "Unter dieser Adresse antwortet etwas anderes als Home Assistant.") from err
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as err:
             raise Stoerung("Home Assistant ist unter dieser Adresse nicht erreichbar.") from err
@@ -109,6 +120,18 @@ class Leitung:
         return i if abo else r
 
 
+async def direkt(http: aiohttp.ClientSession) -> Leitung:
+    """Der Weg als HA-App: über den Supervisor."""
+    if not schluessel_von_ha():
+        raise Stoerung("Dieser Weg geht nur, wenn der Server als App in Home Assistant läuft.", endgueltig=True)
+    try:
+        return await Leitung.auf(http, SUPERVISOR, schluessel_von_ha())
+    except Stoerung as err:
+        if err.endgueltig:
+            raise Stoerung("Home Assistant lässt die App nicht zu. Starte sie dort einmal neu.", endgueltig=True) from err
+        raise Stoerung("Home Assistant startet gerade oder antwortet nicht.") from err
+
+
 class HA:
     name = "Home Assistant"
 
@@ -153,7 +176,7 @@ class HA:
             await asyncio.sleep(pause)
 
     async def _sitzung(self) -> None:
-        self.leitung = l = await Leitung.auf(self.k.http, self.url, self.schluessel)
+        self.leitung = l = await (direkt(self.k.http) if self.url == SUPERVISOR else Leitung.auf(self.k.http, self.url, self.schluessel))
         lesen = asyncio.create_task(l.lies())
         pflege = asyncio.create_task(self._pflege(l))
         try:

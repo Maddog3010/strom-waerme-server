@@ -47,8 +47,8 @@ class Melden extends Seite {
   }
   private betrieb(d: any, fest: boolean) {
     return html`<section class="k"><div class="r">${glas("ton", d.leise ? GELB : GRUEN, 46)}<div class="w1"><b>${d.leise ? "Der Server ist noch leise" : "Der Server meldet"}</b><span class="mm">${d.leise ? "Er schreibt nur auf, was er gemeldet hätte." : d.still === "stumm" ? "Heute stumm, nur Unwetter kommen durch." : d.still === "ruhe" ? "Gerade ist Ruhezeit." : "Jede Gefahr einmal je Stufe."}</span></div></div>
-      ${this.admin ? d.leise ? html`<p class="m" style="margin:10px 0">Schau ein paar Tage zu. Passt es, schalte ihn laut und stelle die Meldungen von Modul 9 in Home Assistant ab. Sonst kommt alles doppelt.</p>
-        <button class="b h voll" ?disabled=${fest || !d.empfaenger.length} @click=${async () => { if (await frage("Laut schalten?", "Ab jetzt gehen Meldungen an die Handys und ans Wandtablet. Denk an Modul 9 in Home Assistant.", "Laut schalten")) this.e({ m_leise: false }, "Der Server meldet jetzt"); }}>Laut schalten</button>${d.empfaenger.length ? nothing : html`<p class="mm" style="margin-top:8px">Wähle zuerst ein Handy aus.</p>`}`
+      ${this.admin ? d.leise ? html`<p class="m" style="margin:10px 0">Schau ein paar Tage zu. Passt es, schalte ihn laut. Nutzt du noch die Integration in Home Assistant, stelle dort Modul 9 ab. Sonst kommt alles doppelt.</p>
+        <button class="b h voll" ?disabled=${fest || !d.empfaenger.length} @click=${async () => { if (await frage("Laut schalten?", "Ab jetzt gehen Meldungen an die Handys und ans Wandtablet. Nutzt du noch die Integration in Home Assistant, stelle dort Modul 9 ab.", "Laut schalten")) this.e({ m_leise: false }, "Der Server meldet jetzt"); }}>Laut schalten</button>${d.empfaenger.length ? nothing : html`<p class="mm" style="margin-top:8px">Wähle zuerst ein Handy aus.</p>`}`
         : html`<button class="b" style="margin-top:12px" ?disabled=${fest} @click=${() => this.e({ m_leise: true }, "Wieder leise")}>Wieder leise schalten</button>` : nothing}</section>`;
   }
   private handy(x: any, fest: boolean) {

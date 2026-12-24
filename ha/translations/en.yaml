@@ -1,0 +1,2 @@
+network:
+  8099/tcp: Web interface

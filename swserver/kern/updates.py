@@ -45,7 +45,7 @@ class Updates:
         return {"version": self.k.version, "kanal": self.k.e["kanal"], "geprueft": sp.wert("update.geprueft", 0), "fehler": sp.wert("update.fehler", ""),
                 "neu": {**neu, "uebersprungen": neu["version"] in spring} if neu else None, "verlauf": verlauf[:10],
                 "ergebnis": z.get("ergebnis"), "gesehen": sp.wert("update.gesehen", 0), "zurueck": {"version": zurueck["von"], "zeit": zurueck["zeit"]} if kann else None,
-                "schluessel": bool(paket.lade_schluessel().get(self.k.e["kanal"]))}
+                "ueber_ha": self.k.als_ha_app, "schluessel": bool(paket.lade_schluessel().get(self.k.e["kanal"]))}
 
     # ---- Suchen und laden
     async def pruefen(self, wer: str = "Server") -> dict:
@@ -62,7 +62,8 @@ class Updates:
                 huelle = json.loads(roh)
                 d = paket.pruefe_kanal(huelle, paket.lade_schluessel(), kanal)
                 if paket.neuer(d["version"], self.k.version):
-                    await self._lade(d)
+                    if not self.k.als_ha_app:            # dort lädt Home Assistant selbst
+                        await self._lade(d)
                     self._merke(huelle, d, wer)
                 else:
                     sp.setze("update.neu", None)
@@ -87,7 +88,7 @@ class Updates:
         except PaketFehler as err:
             hinweis = str(err)
         self.k.sp.setze("update.huelle", huelle)
-        self.k.sp.setze("update.neu", {"version": d["version"], "kanal": d["kanal"], "datum": str(d.get("datum", ""))[:10], "art": art, "groesse": self._pfad(d["version"]).stat().st_size, "neu": neu, "hinweis": hinweis})
+        self.k.sp.setze("update.neu", {"version": d["version"], "kanal": d["kanal"], "datum": str(d.get("datum", ""))[:10], "art": art, "groesse": 0 if self.k.als_ha_app else self._pfad(d["version"]).stat().st_size, "neu": neu, "hinweis": hinweis})
         if alt.get("version") != d["version"]:
             self.k.p.schreib(wer, "update", f"Version {d['version']} gefunden und geprüft")
 
@@ -124,6 +125,7 @@ class Updates:
 
     async def aus_datei(self, roh: bytes, wer: str) -> dict:
         """Update-Datei von Hand, für Server ohne Internet. Dieselben Prüfungen wie beim Laden."""
+        self._nicht_in_ha()
         try:
             with zipfile.ZipFile(io.BytesIO(roh)) as z:
                 namen = {i.filename: i for i in z.infolist()}
@@ -155,7 +157,12 @@ class Updates:
         (self.ordner / "fortschritt.json").unlink(missing_ok=True)
         schreibe_json(self.ordner / "auftrag.json", a)
 
+    def _nicht_in_ha(self) -> None:
+        if self.k.als_ha_app:
+            raise PaketFehler("Updates installierst du in Home Assistant unter Einstellungen, Apps.")
+
     def installieren(self, version: str, wer: str, weil: str = "") -> None:
+        self._nicht_in_ha()
         neu, huelle = self.k.sp.wert("update.neu"), self.k.sp.wert("update.huelle")
         if not neu or neu["version"] != version or not huelle:
             raise PaketFehler("Diese Version liegt nicht bereit.")
@@ -186,7 +193,7 @@ class Updates:
         """Leer oder die Version, die jetzt von selbst installiert werden darf."""
         s, e = self.stand(), self.k.e
         n = s["neu"]
-        if not n or n["uebersprungen"] or n["hinweis"]:
+        if self.k.als_ha_app or not n or n["uebersprungen"] or n["hinweis"]:
             return ""
         if n["art"] == "sicherheit" or (n["art"] == "korrektur" and e["korrekturen_auto"]) or (n["art"] == "neu" and e["neues_auto"]):
             return n["version"]

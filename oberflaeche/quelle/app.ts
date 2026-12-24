@@ -47,7 +47,7 @@ class App extends LitElement {
   render() {
     const s = this.stand;
     if (!s) return html`<div class="zimmer"></div><main class="tor"><p class="m" role="status">${this.weggebrochen ? "Der Server antwortet noch nicht. Die Seite versucht es weiter." : "Lädt …"}</p></main>`;
-    if (!s.wer) return html`<div class="zimmer"></div><sw-tor art=${s.eingerichtet ? "anmelden" : "einrichten"} version=${s.version}></sw-tor>`;
+    if (!s.wer) return html`<div class="zimmer"></div><sw-tor art=${s.eingerichtet ? "anmelden" : "einrichten"} version=${s.version} auf=${s.laeuft_auf ?? ""}></sw-tor>`;
     let [seite, ...rest] = this.weg.split("/");
     if (!TITEL[seite] || (s.wer.rolle === "tablet" && !["heute", "wetter", "einstellen"].includes(seite)) || (seite === "sicherungen" && s.wer.rolle !== "admin")) seite = "heute";
     if (seite === "wetter" && rest.length && s.wer.rolle !== "admin") rest = [];

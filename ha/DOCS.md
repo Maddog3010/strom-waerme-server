@@ -1,0 +1,43 @@
+# Strom & Wärme als App in Home Assistant
+
+## Einrichten
+
+1. Tippe auf „Starten“ und warte etwa eine Minute.
+2. Öffne den Reiter „Protokoll“. Dort steht der **Einrichtungs-Code**.
+3. Tippe auf „Benutzeroberfläche öffnen“ und lege dich als Admin an. Dieses Konto gehört nur zu Strom & Wärme.
+4. Wähle deinen Ort. Danach arbeitet das Wetter.
+5. Verbinde Home Assistant unter „Einstellen“, „Verbindungen“. Ein Tipp genügt, ein Zugriffsschlüssel ist nicht nötig.
+
+## Handys
+
+Unter „Einstellen“, „Meldungen“ wählst du Handys mit der Home-Assistant-App aus. Der Server startet leise: Er schreibt erst nur auf, was er gemeldet hätte. Passt es, schaltest du ihn dort laut.
+
+Nutzt du die Integration „Strom & Wärme“, dann stelle dort die Meldungen von Modul 9 ab. Sonst kommt alles doppelt.
+
+## Wandtablet
+
+Lege unter „Benutzer“ ein Tablet an. Öffne am Tablet `http://homeassistant.local:8099`, wähle „Als Tablet verbinden“ und gib den Code ein.
+
+## Updates
+
+Sie kommen über Home Assistant wie bei jeder App. Mit „Automatische Updates“ geht es von selbst. Startet eine neue Version nicht, läuft von selbst die alte weiter.
+
+## Sicherung
+
+Die Sicherung von Home Assistant enthält alles. Für einen sauberen Stand hält die App dabei kurz an.
+
+## Was die App in Home Assistant darf
+
+Der Zugang über Home Assistant kennt keine Abstufung. Der Server begrenzt sich deshalb selbst: Er liest Geräte und Werte und schickt Meldungen an die Handys, die du auswählst. Jeden anderen Befehl lehnt er ab, bevor er hinausgeht.
+
+## Von unterwegs
+
+Die App öffnet sich nur im Heimnetz. Öffne keinen Port ins Internet, nimm ein VPN.
+
+## Beta und Stabil
+
+Beide Apps haben getrennte Daten und nutzen denselben Port. Installiere nur eine davon.
+
+## Hilfe
+
+In der Oberfläche steht auf jeder Seite „Stimmt etwas nicht?“. Der Fehler-Check sucht die Ursache, danach kannst du anonym ein Ticket senden. Lässt sich die App gar nicht öffnen, melde es bei [GitHub](https://github.com/Maddog3010/strom-waerme-server/issues).

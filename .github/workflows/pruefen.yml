@@ -21,4 +21,4 @@ jobs:
         working-directory: oberflaeche
       - run: pip install -r requirements.txt -r requirements-test.txt
       - run: python -m pytest -q
-      - run: shellcheck install/*.sh
+      - run: shellcheck install/*.sh werkzeuge/*.sh

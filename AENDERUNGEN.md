@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.1.4
+
+- Neu: Strom & Wärme als App in Home Assistant. Für alle ohne eigenen Server. Die Verbindung zu Home Assistant ist dort ein Tipp, ohne Zugriffsschlüssel.
+- Neu: Erste Schritte. Auf „Heute“ steht, was nach der Installation noch fehlt.
+- Neu: Anleitung mit Bildern. Für Home Assistant, Proxmox, Docker und Debian.
+- Geändert: Das Docker-Abbild richtet seinen Datenordner selbst ein. Eigene Ordner auf NAS-Geräten machen damit keine Probleme mehr.
+- Geändert: Startet Home Assistant gerade neu, steht das jetzt so da.
+
 ## 0.1.3
 
 - Neu: Meldungen aufs Handy. Über die Home-Assistant-App, für jedes Handy einzeln einstellbar. Jede Gefahr meldet sich einmal je Stufe.

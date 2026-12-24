@@ -1,0 +1,17 @@
+name: Installation klappt nicht
+description: Der Server lässt sich nicht installieren oder nicht öffnen.
+labels: [installation]
+body:
+  - type: markdown
+    attributes: { value: "Das hier ist öffentlich. Schreib keine Passwörter, Schlüssel oder den Einrichtungs-Code hinein." }
+  - type: dropdown
+    id: weg
+    attributes: { label: "Wo installierst du?", options: [App in Home Assistant, Proxmox, Docker, Debian] }
+    validations: { required: true }
+  - type: textarea
+    id: was
+    attributes: { label: "Was passiert?", placeholder: "Bis wohin klappt es, und was steht dann da?" }
+    validations: { required: true }
+  - type: textarea
+    id: protokoll
+    attributes: { label: Die letzten Zeilen aus Protokoll oder Konsole, render: text }

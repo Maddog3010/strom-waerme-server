@@ -2,20 +2,20 @@
 
 Strom & Wärme als eigenes Programm auf dem eigenen Server. Home Assistant ist dabei ein Gerät von vielen.
 
-**Stand 0.1.3:** Anmeldung, Update-Center, Sicherungen, Fehler-Check und anonyme Tickets. Dazu Home Assistant, DWD und NINA als Quellen und das Modul Wetter mit amtlichen und eigenen Warnungen, Vorhersage und Regenradar. Neu: Meldungen an Handys und Wandtablet.
+![Ansicht am Wandtablet](docs/bilder/wandtablet.jpg)
+
+**Beta.** Der Server kann bisher das Wetter: Vorhersage, Regenradar, amtliche und eigene Warnungen, Meldungen aufs Handy, Erinnerungen und eine Ansicht fürs Wandtablet. Weitere Module folgen. Die Wetterdaten gelten für Deutschland.
 
 ## Installieren
 
-**Proxmox** (in der Konsole des Hosts):
+| Wo | Weg |
+|---|---|
+| **Home Assistant OS** | als App, [so geht es](docs/ANLEITUNG.md#home-assistant) |
+| **Proxmox** | ein Befehl, [so geht es](docs/ANLEITUNG.md#proxmox) |
+| **Synology, Unraid, Raspberry Pi** | Docker, [so geht es](docs/ANLEITUNG.md#docker) |
+| **Debian 13** | ein Befehl, [so geht es](docs/ANLEITUNG.md#debian) |
 
-```
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/Maddog3010/strom-waerme-server/main/install/proxmox.sh)"
-```
-
-**Docker** (amd64 und arm64): [`install/docker-compose.yml`](install/docker-compose.yml) herunterladen, dann `docker compose up -d`.
-Den Einrichtungs-Code zeigt `docker compose logs`.
-
-**Debian 13** ohne Proxmox: [`install/installiere.sh`](install/installiere.sh) als root ausführen.
+Alles Weitere steht in der [Anleitung](docs/ANLEITUNG.md): einrichten, Handys, Wandtablet, Updates und Hilfe.
 
 Der Server ist für das Heimnetz gedacht und spricht kein HTTPS. Öffne keinen Port ins Internet, nimm von unterwegs ein VPN.
 
@@ -24,7 +24,6 @@ Der Server ist für das Heimnetz gedacht und spricht kein HTTPS. Öffne keinen P
 - **Update-Suche:** ein Abruf bei GitHub alle sechs Stunden, ohne Angaben über das Haus. Abschaltbar.
 - **Tickets:** nur nach deinem Tipp, mit einer Zufallsnummer statt eines Namens.
 - **Version und Abstürze:** nur, wenn du es einschaltest.
-
 - **Wetter:** Abrufe beim Deutschen Wetterdienst und bei NINA, erst wenn du sie verbindest. Dabei steht dein Ort oder dein Landkreis in der Abfrage.
 - **Home Assistant:** wird nur im eigenen Netz angesprochen. Der Server liest dort und schaltet nichts. Einzige Ausnahme: Meldungen an die Handys, die du auswählst. Sie laufen über die Home-Assistant-App und damit über deren Push-Dienst bei Apple oder Google.
 

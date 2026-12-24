@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Der Server läuft, aber etwas stimmt nicht
+    url: https://github.com/Maddog3010/strom-waerme-server/blob/main/docs/ANLEITUNG.md#hilfe
+    about: Nimm den Fehler-Check im Server. Er findet oft die Ursache und sendet danach anonym ein Ticket.

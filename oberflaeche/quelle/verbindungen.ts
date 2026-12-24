@@ -41,6 +41,9 @@ class Verbindungen extends Seite {
       e.preventDefault();
       if (await this.tue(() => ruf("verbindungen/ha", Object.fromEntries(new FormData(e.target as HTMLFormElement))), "Verbunden")) { const z = dann || "verbindungen/geraete"; dann = ""; geh(z); }
     };
+    if (this.d.direkt && (!ha || ha.direkt)) return html`<section class="k schmal"><div class="r">${glas("haus", TUERKIS, 50)}<div class="w1"><h3>Home Assistant</h3>${ha ? nothing : html`<span class="mm">Der Server läuft dort als App. Adresse und Schlüssel braucht er nicht.</span>`}</div>${ha ? stand(ha.stand) : nothing}</div>
+      ${ha?.stand.art === "gestoert" ? html`<p class="fehler" style="margin-top:12px">${ha.stand.text}</p>` : nothing}<p class="m" style="margin:12px 0">Der Server liest nur. Auf Wunsch schickt er Meldungen an deine Handys. Er schaltet nichts.</p>
+      ${ha ? html`<button class="b rot" @click=${() => this.trenne(ha)}>Trennen</button>` : html`<button class="b h voll" ?disabled=${this.tut} @click=${async () => { if (await this.tue(() => ruf("verbindungen/ha", { direkt: true }), "Verbunden")) { const z = dann || "verbindungen/geraete"; dann = ""; geh(z); } }}>${this.tut ? "Verbindet …" : "Verbinden"}</button>`}</section>`;
     return html`<div class="g2"><form class="k" @submit=${los}><h2>${ha ? "Zugang ändern" : "Home Assistant verbinden"}</h2>
         <label class="feld">Adresse<input name="adresse" required maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.5:8123" .value=${ha?.adresse ?? ""}></label>
         <label class="feld">Zugriffsschlüssel${ha ? ", leer lassen, wenn er gleich bleibt" : ""}<input name="schluessel" type="password" ?required=${!ha} autocomplete="off"></label>

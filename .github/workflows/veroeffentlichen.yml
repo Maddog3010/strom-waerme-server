@@ -47,13 +47,15 @@ jobs:
       - name: Kanal-Datei unterschreiben
         env: { SW_SCHLUESSEL_PRIVAT: "${{ secrets.SCHLUESSEL_BETA }}" }
         run: python -m werkzeuge.paket kanal --kanal beta
+      - run: cp "dist/strom-waerme-$V.tar.gz" dist/strom-waerme.tar.gz
+      - name: Abbild ausprobieren, wie bei Docker und in Home Assistant
+        run: docker build -q --build-arg VERSION="$V" -t probe:1 . && werkzeuge/abbildtest.sh probe:1
       - name: Release anlegen
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           gh release view "v$V" >/dev/null 2>&1 && exit 0
           python -c "from werkzeuge.paket import neuerungen; print('\n'.join('- ' + x['titel'] + ('. ' + x['text'] if x['text'] else '') for x in neuerungen('$V')))" > dist/neu.md
           gh release create "v$V" "dist/strom-waerme-$V.tar.gz" --target "$GITHUB_SHA" --title "$V" --notes-file dist/neu.md --prerelease
-      - run: cp "dist/strom-waerme-$V.tar.gz" dist/strom-waerme.tar.gz
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -63,9 +65,15 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          build-args: VERSION=${{ env.V }}
           tags: |
             ${{ env.ABBILD }}:${{ env.V }}
             ${{ env.ABBILD }}:beta
+      - name: Ist das Abbild öffentlich? Sonst kann Home Assistant es nicht laden.
+        run: |
+          T="$(curl -fsS "https://ghcr.io/token?service=ghcr.io&scope=repository:${ABBILD#ghcr.io/}:pull" | jq -r '.token // empty' || true)"
+          if curl -fsS -o /dev/null -H "Authorization: Bearer $T" -H "Accept: application/vnd.oci.image.index.v1+json" "https://ghcr.io/v2/${ABBILD#ghcr.io/}/manifests/$V"; then echo "HA_APP=1" >> "$GITHUB_ENV"
+          else echo "::warning::Das Paket ist nicht öffentlich. Die App für Home Assistant wird deshalb nicht angeboten, siehe docs/VEROEFFENTLICHEN.md"; fi
       - name: Beta-Kanal umstellen
         run: werkzeuge/kanal.sh beta
   stabil:
@@ -90,6 +98,7 @@ jobs:
         with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ github.token }}" }
       - run: docker buildx imagetools create --tag "$ABBILD:stabil" --tag "$ABBILD:latest" "$ABBILD:$V"
       - name: Stabil-Kanal umstellen
+        env: { HA_APP: 1 }
         run: werkzeuge/kanal.sh stabil
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: gh release edit "v$V" --prerelease=false --latest

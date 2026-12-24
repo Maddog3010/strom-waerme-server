@@ -1,0 +1,125 @@
+# Anleitung
+
+Der Server ist in der Beta. Er kann bisher das Wetter: Vorhersage, Radar, Warnungen, Meldungen und Wandtablet. Die Daten gelten für Deutschland.
+
+- [Installieren](#installieren): [Home Assistant](#home-assistant), [Proxmox](#proxmox), [Docker](#docker), [Debian](#debian)
+- [Einrichten](#einrichten)
+- [Handys](#handys)
+- [Wandtablet](#wandtablet)
+- [Updates](#updates)
+- [Hilfe](#hilfe)
+- [Entfernen](#entfernen)
+
+## Installieren
+
+Welcher Weg passt zu dir?
+
+| Du hast | Nimm |
+|---|---|
+| Home Assistant OS, sonst keinen Server | [Home Assistant](#home-assistant) |
+| Proxmox | [Proxmox](#proxmox) |
+| Synology, Unraid, Raspberry Pi 4 oder 5 mit 64 Bit | [Docker](#docker) |
+| Einen eigenen Debian-Rechner | [Debian](#debian) |
+
+### Home Assistant
+
+Das geht mit Home Assistant OS. In Home Assistant Container gibt es keine Apps, nimm dort [Docker](#docker).
+
+1. [![Repository in Home Assistant hinzufügen](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FMaddog3010%2Fstrom-waerme-server%23kanal)
+
+   Oder von Hand: **Einstellungen**, **Apps** (früher Add-ons), **App-Store**, oben rechts die drei Punkte, **Repositories**. Füge diese Adresse hinzu, mit dem `#kanal` am Ende:
+
+   ```
+   https://github.com/Maddog3010/strom-waerme-server#kanal
+   ```
+2. Öffne im App-Store **Strom & Wärme (Beta)** und tippe auf **Installieren**. Fehlt sie, lade die Seite neu.
+3. Tippe auf **Starten** und warte etwa eine Minute.
+4. Im Reiter **Protokoll** steht der **Einrichtungs-Code**.
+5. Tippe auf **Benutzeroberfläche öffnen**. Weiter geht es bei [Einrichten](#einrichten).
+
+### Proxmox
+
+In der Konsole des Hosts (Proxmox VE 8.4 oder neuer, 4 GB freier Platz):
+
+```
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/Maddog3010/strom-waerme-server/main/install/proxmox.sh)"
+```
+
+Das Skript legt einen eigenen Container an. Am Ende stehen Adresse und Einrichtungs-Code da. Nimm den Container in deine Proxmox-Sicherung auf.
+
+### Docker
+
+1. Lege einen Ordner an und lade [`docker-compose.yml`](../install/docker-compose.yml) hinein.
+2. Starte ihn dort: `docker compose up -d`
+3. Den Einrichtungs-Code zeigt `docker compose logs`.
+4. Öffne `http://<adresse-des-servers>:8099`.
+
+Es braucht ein 64-Bit-System. Willst du statt des Docker-Speichers einen eigenen Ordner nutzen, schreibe zum Beispiel `./daten:/daten`. Der Server richtet die Rechte darin selbst ein.
+
+### Debian
+
+Auf Debian 13 als root:
+
+```
+curl -fsSL https://raw.githubusercontent.com/Maddog3010/strom-waerme-server/main/install/installiere.sh | bash
+```
+
+## Einrichten
+
+![Willkommen, Ort wählen, Home Assistant verbinden](bilder/einrichten.jpg)
+
+1. Gib den Einrichtungs-Code ein und lege dich als Admin an. Das Konto gehört nur zu diesem Server.
+2. Tippe auf **Wetter einrichten** und wähle deinen Ort.
+3. Verbinde Home Assistant, wenn du eines hast. Du brauchst es für Meldungen aufs Handy und für eigene Sensoren.
+   - Läuft der Server dort als App, genügt ein Tipp.
+   - Sonst brauchst du Adresse und Zugriffsschlüssel. Die Schritte dazu stehen auf der Seite.
+4. Auf **Heute** steht unter **Erste Schritte**, was noch fehlt.
+
+Der Server liest in Home Assistant nur. Die einzige Ausnahme sind Meldungen an die Handys, die du auswählst.
+
+## Handys
+
+<img src="bilder/meldungen.jpg" alt="Seite Meldungen" width="300">
+
+1. Installiere die Home-Assistant-App auf dem Handy und erlaube Mitteilungen.
+2. Tippe im Server auf **Einstellen**, **Meldungen**, **Handy hinzufügen**.
+3. Öffne das Handy in der Liste und tippe auf **Test senden**.
+4. Der Server ist am Anfang leise und schreibt nur auf, was er gemeldet hätte. Passt es nach ein paar Tagen, tippe auf **Laut schalten**.
+
+Nutzt du die Integration „Strom & Wärme“ in Home Assistant, stelle dort die Meldungen von Modul 9 ab. Sonst kommt alles doppelt.
+
+## Wandtablet
+
+![Ansicht am Wandtablet](bilder/wandtablet.jpg)
+
+1. Lege unter **Einstellen**, **Benutzer** ein Tablet an. Du bekommst einen Code.
+2. Öffne am Tablet die Adresse des Servers und tippe auf **Als Tablet verbinden**.
+3. Stelle den Bildschirm auf „immer an“.
+
+Ab Stufe 3 füllt eine Warnung den ganzen Bildschirm, bis jemand „Verstanden“ tippt. Einen Ton gibt es nicht.
+
+## Updates
+
+- **Home Assistant:** Sie erscheinen dort wie bei jeder App.
+- **Sonst:** Der Server sucht selbst. Korrekturen spielt er nachts ein, neue Funktionen erst nach deinem Tipp. Beides lässt sich im Update-Center ändern.
+
+Vorher legt der Server eine Sicherung an. Startet die neue Version nicht, läuft von selbst die alte weiter.
+
+## Hilfe
+
+**Der Server läuft, aber etwas stimmt nicht:** Tippe unten auf **Stimmt etwas nicht?**. Der Fehler-Check sucht die Ursache. Danach kannst du anonym ein Ticket senden, die Antwort kommt in den Server.
+
+**Der Server lässt sich nicht installieren oder öffnen:** Melde es unter [Issues](https://github.com/Maddog3010/strom-waerme-server/issues/new/choose). Das ist öffentlich, schreib keine Passwörter hinein.
+
+| Problem | Lösung |
+|---|---|
+| Kein Einrichtungs-Code im Protokoll | Scrolle zum Anfang oder starte neu. Der Code bleibt derselbe, bis du dich angelegt hast. |
+| App startet nicht, „Port 8099 belegt“ | Ein anderes Programm nutzt den Port. Ändere ihn in Home Assistant bei der App unter Konfiguration oder in der `docker-compose.yml`. |
+| Die Seite öffnet sich unterwegs nicht | Der Server ist nur im Heimnetz erreichbar. Nimm ein VPN und öffne keinen Port ins Internet. |
+
+## Entfernen
+
+- **Home Assistant:** App deinstallieren. Hake dabei an, dass auch die Daten gelöscht werden.
+- **Proxmox:** Container stoppen und löschen.
+- **Docker:** `docker compose down -v` löscht den Server **mit allen Daten**.
+- **Debian:** `systemctl disable --now strom-waerme`, dann `/opt/strom-waerme`, `/var/lib/strom-waerme` und `/etc/systemd/system/strom-waerme.service` löschen.

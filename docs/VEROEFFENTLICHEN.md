@@ -20,7 +20,7 @@
    | `beta` | `SCHLUESSEL_BETA` = Inhalt von `beta.txt` | |
    | `stabil` | `SCHLUESSEL_STABIL` = Inhalt von `stabil.txt` | *Required reviewers*: du selbst |
 
-4. Nach der ersten Veröffentlichung das Paket `strom-waerme-server` unter *Packages* auf öffentlich stellen.
+4. Nach der ersten Veröffentlichung das Paket `strom-waerme-server` unter *Packages* auf öffentlich stellen. Sonst können Docker und Home Assistant das Abbild nicht laden.
 
 ## Neue Version
 
@@ -29,6 +29,11 @@
 3. Für Stabil in GitHub den wartenden Lauf öffnen und auf *Approve* tippen. Es wird genau das Paket freigegeben, das als Beta gelaufen ist.
 
 `0.1.1` nach `0.1.0` ist eine Korrektur und wird nachts von selbst eingespielt. `0.2.0` ist eine neue Funktion und wartet auf einen Tipp.
+
+## App für Home Assistant
+
+Sie liegt fertig auf dem Zweig `kanal` und entsteht bei jeder Veröffentlichung aus dem Ordner `ha/` und `werkzeuge/ha_app.py`. Erst ist das Abbild da, dann wird die App umgestellt.
+Vorher startet der Ablauf das Abbild einmal wie bei Docker und einmal wie in Home Assistant (`werkzeuge/abbildtest.sh`).
 
 ## Wenn sich Python, eine Bibliothek oder der Starter ändert
 

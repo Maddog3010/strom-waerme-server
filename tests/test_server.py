@@ -27,7 +27,7 @@ async def test_ohne_anmeldung_kommt_niemand_an_daten(c):
             a = await c.request(r.method, re.sub(r"/x$", "/" + tat, weg) if tat else weg, json={})
             assert a.status == 401, (r.method, weg, tat, a.status)
             n += 1
-    assert n >= 58
+    assert n >= 59
 
 
 async def test_einrichten_nur_mit_code_und_nur_einmal(c):

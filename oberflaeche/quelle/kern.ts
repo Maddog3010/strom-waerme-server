@@ -3,7 +3,7 @@ declare const __VERSION__: string;
 export const OBERFLAECHE = __VERSION__;
 
 export interface Wer { id: number; name: string; rolle: "admin" | "familie" | "tablet" }
-export interface Stand { eingerichtet: boolean; wer: Wer | null; version: string; update?: boolean; antworten?: number; alarm?: any }
+export interface Stand { eingerichtet: boolean; wer: Wer | null; version: string; laeuft_auf?: string; update?: boolean; antworten?: number; alarm?: any }
 
 // ---- Anfragen
 export class Fehler extends Error { constructor(text: string, public status: number) { super(text); } }
