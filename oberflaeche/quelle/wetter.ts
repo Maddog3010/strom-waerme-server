@@ -2,10 +2,13 @@
 import { Seite, html, nothing, glas, linie, chip, weg, geh, ruf, sag } from "./basis.js";
 import { wann } from "./kern.js";
 import { stand, zuHa } from "./verbindungen.js";
+import { siebenTage, uhr, zweiStunden } from "./diagramm.js";
+import "./radar.js";
 import type { Symbol } from "./symbole.js";
 const GRUEN = "#34d399", BLAU = "#38bdf8", GELB = "#fbbf24", ORANGE = "#fb923c", ROT = "#f87171", GRAU = "#94a3b8";
 const FARBE: Record<string, string> = { sonne: GELB, sonnewolke: GELB, mond: "#a5b4fc", wolke: GRAU, regen: BLAU, schnee: "#7dd3fc", nebel: GRAU, blitz: "#c084fc" };
-const STUFE: [string, string][] = [["", GRAU], ["Hinweis", GELB], ["Warnung", ORANGE], ["Unwetter", ROT], ["Extrem", "#c026d3"]];
+const STUFE: [string, string][] = [["", GRAU], ["Hinweis", GELB], ["Warnung", ORANGE], ["Unwetter", ROT], ["Extremes Unwetter", "#c026d3"]];
+const GBILD: Record<string, Symbol> = { sturm: "wind", gewitter: "blitz", regen: "regen", glaette: "schnee", hitze: "sonne" };
 const z = (v: number, n = 0) => v.toLocaleString("de", { maximumFractionDigits: n, minimumFractionDigits: n }).replace("-", "−");
 const RICHTUNG = ["Nord", "Nordost", "Ost", "Südost", "Süd", "Südwest", "West", "Nordwest"];
 
@@ -13,19 +16,23 @@ const RICHTUNG = ["Nord", "Nordost", "Ost", "Südost", "Süd", "Südwest", "West
 export function kopf(l: any) {
   const w = l.werte, t = w.temp;
   return html`<section class="k held"><div class="w1"><div class="r"><div class="w1"><p class="m">${l.ort}</p><p class="gross">${t ? `${z(t.wert, 1)} °C` : l.laedt ? "Lädt …" : "–"}</p>
-    <p>${l.text}${l.text && w.boeen ? ", " : ""}${w.boeen ? `Böen ${z(w.boeen.wert)} km/h` : ""}</p></div>${glas(l.bild as Symbol, FARBE[l.bild] ?? BLAU, 72)}</div></div></section>`;
+    <p>${l.text}${l.text && w.boeen ? ", " : ""}${w.boeen ? `Böen ${z(w.boeen.wert)} km/h` : ""}</p>${l.satz ? html`<p class="satz">${l.satz}</p>` : nothing}</div>${glas(l.bild as Symbol, FARBE[l.bild] ?? BLAU, 72)}</div></div></section>`;
 }
 const zeitraum = (m: any) => { const j = Date.now() / 1000, u = (s: number) => new Date(s * 1000).toLocaleString("de", { weekday: "short", hour: "2-digit", minute: "2-digit" }); return m.ab > j ? `ab ${u(m.ab)}${m.bis ? ` bis ${u(m.bis)}` : ""}` : m.bis ? `bis ${u(m.bis)}` : `seit ${u(m.ab)}`; };
 
-/** Amtliche Meldungen. Fehlt der Abruf, steht das hier und nie „keine Warnung“. */
+const STAND = (m: any, wort: string) => html`<b>${m.titel}</b><span class="mm">${wort}</span>`;
+/** Alle Gefahren und Meldungen. Fehlt der Abruf, steht das hier und nie „keine Warnung“. */
 export function meldungen(l: any, knapp = false) {
-  const alt = l.quellen.filter((q: any) => !q.frisch), liste = knapp ? l.meldungen.filter((m: any) => m.hier !== false).slice(0, 2) : l.meldungen;
-  const mehr = l.meldungen.length - liste.length;
+  const alt = l.quellen.filter((q: any) => !q.frisch), nina = l.meldungen.filter((m: any) => !knapp || m.hier !== false);
+  const g = knapp ? l.gefahren.filter((x: any) => x.laeuft || x.ab < Date.now() / 1000 + 86400) : l.gefahren, alle = [...g.map((x: any) => ({ g: x })), ...nina.map((m: any) => ({ m }))], liste = knapp ? alle.slice(0, 3) : alle;
+  const mehr = l.gefahren.length + l.meldungen.length - liste.length;
   if (knapp && !liste.length && !alt.length) return nothing;
-  return html`<section class="k"><h2>Amtliche Meldungen</h2>
-    ${alt.map((q: any) => html`<div class="z">${glas("uhr", q.fehler ? ORANGE : GRAU, 38)}<div class="w1"><b>${q.fehler ? `${q.name} antwortet nicht` : `${q.name} wird abgefragt`}</b><span class="mm">${q.zeit ? `Stand ${wann(q.zeit)}. Neuere Warnungen können fehlen.` : q.fehler ? "Ob eine Warnung gilt, ist gerade unbekannt." : "einen Moment"}</span></div></div>`)}
-    ${liste.map((m: any) => html`<details class="z meldung"><summary>${glas("schild", STUFE[m.stufe][1], 38)}<div class="w1"><b>${m.titel}</b><span class="mm">${m.von === "DWD" ? STUFE[m.stufe][0] : ["", "Hinweis", "Warnung", "Gefahr", "Extreme Gefahr"][m.stufe]} · ${m.von} · ${zeitraum(m)}${m.hier === false ? " · im Landkreis, nicht bei dir" : ""}</span></div></summary>
-      <div class="lang">${m.text || "Einzelheiten fehlen gerade."}${m.rat ? html`<p style="margin-top:8px"><b>Was tun?</b> ${m.rat}</p>` : nothing}</div></details>`)}
+  return html`<section class="k"><h2>Warnungen</h2>
+    ${alt.map((q: any) => html`<div class="z">${glas("uhr", q.fehler ? ORANGE : GRAU, 38)}<div class="w1"><b>${q.fehler ? `${q.name} antwortet nicht` : `${q.name} wird abgefragt`}</b><span class="mm">${q.zeit ? `Stand ${wann(q.zeit)}. Neuere Warnungen können fehlen.` : q.fehler ? "Ob eine amtliche Warnung gilt, ist gerade unbekannt." : "einen Moment"}</span></div></div>`)}
+    ${liste.map(({ g: x, m }: any) => x ? html`<details class="z meldung"><summary>${glas(GBILD[x.art] ?? "schild", STUFE[x.jetzt || x.stufe][1], 38)}<div class="w1">${STAND(x, `${STUFE[x.jetzt || x.stufe][0]}, Stufe ${x.jetzt || x.stufe}${x.spaeter ? `, ab ${uhr(x.spaeter.ab)} Uhr Stufe ${x.spaeter.stufe}: ${x.spaeter.titel}` : ""} · ${zeitraum(x)}${x.eigen ? " · eigene Warnung" : ""}`)}</div></summary>
+        <div class="lang">${x.gruende.map((t: string) => html`<p>${t}</p>`)}${x.amtlich.map((a: any) => html`<p style="margin-top:8px">${x.amtlich.length > 1 ? html`<b>${a.titel}, ${zeitraum(a)}.</b> ` : nothing}${a.text}</p>${a.rat ? html`<p style="margin-top:8px"><b>Was tun?</b> ${a.rat}</p>` : nothing}`)}</div></details>`
+      : html`<details class="z meldung"><summary>${glas("schild", STUFE[m.stufe][1], 38)}<div class="w1">${STAND(m, `${["", "Hinweis", "Warnung", "Gefahr", "Extreme Gefahr"][m.stufe]} · ${m.von} · ${zeitraum(m)}${m.hier === false ? " · im Landkreis, nicht bei dir" : ""}`)}</div></summary>
+        <div class="lang">${m.text || "Einzelheiten fehlen gerade."}${m.rat ? html`<p style="margin-top:8px"><b>Was tun?</b> ${m.rat}</p>` : nothing}</div></details>`)}
     ${!liste.length && !alt.length ? html`<div class="z">${glas("ok", GRUEN, 38)}<div class="w1"><b>Keine Warnung</b><span class="mm">${l.quellen.map((q: any) => q.name).join(" und ")}, geprüft ${wann(Math.min(...l.quellen.map((q: any) => q.zeit)))}</span></div></div>` : nothing}
     ${knapp && mehr > 0 ? html`<button class="b voll" style="margin-top:8px" @click=${weg("wetter")}>${mehr} weitere</button>` : nothing}</section>`;
 }
@@ -45,13 +52,14 @@ class Wetter extends Seite {
     if (was === "platz") return html`<sw-platz .platz=${d.plaetze.find((x: any) => x.id === p)} .fertig=${() => geh("wetter/plaetze")}></sw-platz>`;
     if (was === "alle") return html`<sw-auswahl .fuer=${p}></sw-auswahl>`;
     if (was === "plaetze") return this.plaetze();
+    if (was === "warnungen") return html`<sw-warnungen .lage=${d.lage}></sw-warnungen>`;
     if (!this.admin && !d.lage.bereit) return html`<section class="k schmal"><h3>Noch nicht eingerichtet</h3><p class="m">Ein Admin muss zuerst den Ort wählen.</p></section>`;
     if (!d.lage.bereit || (!d.gefuehrt && this.admin)) return this.fuehrung();
-    const l = d.lage, n = l.naechste;
-    return html`<div class="g2 breit"><div class="stapel">${kopf(l)}${meldungen(l)}</div><div class="stapel">
-      <section class="k"><h2>Jetzt</h2>${WERTE.filter(([w]) => l.werte[w] && !(w === "regen" && (l.werte.regenrate || l.werte.regensumme))).map(([w, t, i, f, s]) => { const x = l.werte[w]; return html`<div class="z">${glas(i, f, 34)}<div class="w1"><b>${t}</b><span class="mm">${x.von}${x.art === "messung" ? `, ${wann(x.zeit)}` : ""}</span></div><b class="wert">${s(x.wert)}</b></div>`; })}</section>
-      ${n ? html`<section class="k"><h2>Nächste 12 Stunden</h2><p>${z(n.min)} bis ${z(n.max)} °C, ${n.regen ? `${z(n.regen, 1)} mm Regen` : "trocken"}, Böen bis ${z(n.boeen)} km/h</p></section>` : nothing}
-      ${this.admin ? html`<button class="b voll" @click=${weg("wetter/plaetze")}>${linie("zahn")}Einrichten</button>` : nothing}
+    const l = d.lage;
+    return html`<div class="g2 breit"><div class="stapel">${kopf(l)}${meldungen(l)}${zweiStunden(l.regen)}<sw-radar></sw-radar></div><div class="stapel">
+      ${l.stunden.length ? html`<section class="k"><h2>Nächste 48 Stunden</h2><sw-stunden .stunden=${l.stunden} .grenze=${l.grenze}></sw-stunden></section>` : nothing}${siebenTage(l.tage)}
+      <section class="k"><h2>Jetzt</h2>${l.seltsam.length ? html`<p class="fehler">${l.seltsam.join(" und ")} von deinem Gerät passt nicht zur Umgebung und zählt gerade nicht.</p>` : nothing}${WERTE.filter(([w]) => l.werte[w] && !(w === "regen" && (l.werte.regenrate || l.werte.regensumme))).map(([w, t, i, f, s]) => { const x = l.werte[w]; return html`<div class="z">${glas(i, f, 34)}<div class="w1"><b>${t}</b><span class="mm">${x.von}${x.art === "messung" ? `, ${uhr(x.zeit)} Uhr` : ""}</span></div><b class="wert">${s(x.wert)}</b></div>`; })}</section>
+      ${this.admin ? html`<div class="r um"><button class="b w1" @click=${weg("wetter/warnungen")}>${linie("schild")}Eigene Warnungen</button><button class="b w1" @click=${weg("wetter/plaetze")}>${linie("zahn")}Quellen</button></div>` : nothing}
       <p class="mm mitte">Quelle: Deutscher Wetterdienst${l.quellen.length > 1 ? " und BBK (NINA)" : ""}${l.station ? `. Messwerte von ${l.station.name}, ${z(l.station.km)} km entfernt` : ""}</p></div></div>`;
   }
   // ---- Beim ersten Mal: ein Platz nach dem anderen
@@ -73,6 +81,28 @@ class Wetter extends Seite {
 }
 const BILD: Record<string, Symbol> = { vorhersage: "wolke", schutz: "schild", station: "wind", regen: "tropfen" };
 const platzStand = (x: any) => x.art === "dienst" ? stand(x.stand) : x.stand === "ok" ? chip(x.haupt || "verbunden") : chip({ fehlt: "gibt es nicht mehr", getrennt: "getrennt", leer: "Sensor fehlt" }[x.stand as string] ?? "kein Wert", "var(--s2)");
+
+// ---------------------------------------------------------------- Eigene Warnungen und Rückblick
+class Warnungen extends Seite {
+  static properties = { ...Seite.properties, lage: { attribute: false } };
+  declare lage: any;
+  hoert = ["einstellungen"];
+  async hole() { return ruf("wetter/rueckblick"); }
+  private setze = (d: object) => this.tue(async () => { await ruf("einstellungen", d, "PUT"); await this.lade(); }, "Gespeichert");
+  inhalt() {
+    const d = this.d, w = this.lage?.werte ?? {}, t = d.tage, jetzt: Record<string, string> = { sturm: w.boeen ? `Böen jetzt ${z(w.boeen.wert)} km/h` : "", regen: w.regenrate ? `Jetzt ${z(w.regenrate.wert, 1)} mm je Stunde` : "", glaette: w.temp ? `Jetzt ${z(w.temp.wert, 1)} °C` : "", hitze: w.temp ? `Jetzt ${z(w.temp.wert, 1)} °C` : "" };
+    const schritt: Record<string, number> = { sturm: 5, regen: 1, glaette: 1, hitze: 1 }, wort: Record<string, string> = { sturm: "Böen ab", regen: "In einer Stunde ab", glaette: "Temperatur ab", hitze: "Temperatur ab" };
+    const hoch = (a: string, f: (...v: number[]) => number) => { const v = t.map((x: any) => x[a]).filter((x: any) => x != null); return v.length ? f(...v) : null; }, b = hoch("boeen", Math.max), k = hoch("tmin", Math.min), h = hoch("tmax", Math.max);
+    return html`<div class="g2"><div class="stapel"><p class="m" style="padding:0 6px">Der Server warnt zusätzlich mit deinen Messwerten, der Vorhersage und dem Radar. Warnungen des DWD zeigt er immer.</p>
+      ${Object.entries(d.arten).map(([a, [titel, , min, max, ein]]: any) => { const an = d.grenzen[`w_${a}_an`], g = d.grenzen["w_" + a], n = d.treffer[a], alle = []; for (let v = min; v <= max; v += schritt[a] ?? 1) alle.push(v); if (g !== undefined && !alle.includes(g)) alle.push(g);
+        return html`<section class="k warnart"><label class="r"><span aria-hidden="true">${glas(GBILD[a], an ? BLAU : GRAU, 42)}</span><b class="w1">${titel}</b><input type="checkbox" role="switch" .checked=${an} ?disabled=${this.tut} @change=${(e: any) => this.setze({ [`w_${a}_an`]: e.target.checked })}></label>
+          ${an && a === "gewitter" ? html`<p class="m">Sobald die Vorhersage für die nächsten 48 Stunden Gewitter zeigt.</p>` : nothing}
+          ${an && g !== undefined ? html`<label class="r um"><span>${wort[a]}</span><select ?disabled=${this.tut} @change=${(e: any) => this.setze({ ["w_" + a]: +e.target.value })}>${alle.sort((x, y) => x - y).map((v) => html`<option value=${v} ?selected=${v === g}>${z(v)} ${ein}</option>`)}</select>${a === "glaette" ? html`<span>und kälter</span>` : nothing}</label>
+            <p class="mm">${[jetzt[a], t.length ? `In ${t.length === 1 ? "einem Tag" : `den letzten ${t.length} Tagen`} ${n ? `${n}-mal` : "nie"} erreicht` : ""].filter(Boolean).join(". ")}.${a === "glaette" ? " Bei Nässe warnt er schon ab 1 °C vor Glätte." : ""}</p>` : nothing}</section>`; })}</div>
+      <div class="stapel"><section class="k"><h2>Rückblick</h2>${t.length ? html`<p>${[b != null ? `Stärkste Böe ${z(b)} km/h` : "", k != null ? `${z(k, 1)} bis ${z(h!, 1)} °C` : ""].filter(Boolean).join(", ")}</p><div class="streifen">${t.map((x: any) => html`<i title="${new Date(x.tag + "T12:00").toLocaleDateString("de")}: ${x.stufe ? "Stufe " + x.stufe : "ruhig"}" style="background:${x.stufe ? STUFE[x.stufe][1] : "var(--li)"}"></i>`)}</div><p class="mm">Je Tag ein Feld, höchstens 30. Farbig heißt: Es galt eine Warnung.</p>` : html`<p class="m">Noch leer. Der Server schreibt ab jetzt jeden Tag mit.</p>`}</section>
+      <section class="k"><h2>Die Stufen</h2>${[1, 2, 3, 4].map((n) => html`<div class="z"><i class="stufenfarbe" style="background:${STUFE[n][1]}"></i><b class="w1">${n} · ${STUFE[n][0]}</b><span class="mm">Böen ab ${["", 50, 65, 105, 140][n]} km/h</span></div>`)}</section></div></div>`;
+  }
+}
 
 // ---------------------------------------------------------------- Einen Platz füllen
 class Platz extends Seite {
@@ -101,5 +131,5 @@ class Platz extends Seite {
   }
 }
 const TEXT: Record<string, string> = { vorhersage: "Der DWD liefert Vorhersage, Messwerte und amtliche Warnungen. Kostenlos und ohne Konto.", schutz: "NINA meldet Gefahrstoffe, Trinkwasser, Hochwasser und mehr. Kostenlos und ohne Konto.", station: "Eigene Werte gehen immer vor. Ohne sie gilt die nächste Station des DWD.", regen: "Weiß als Erster, dass es bei dir regnet. Ohne ihn gilt der DWD." };
-customElements.define("sw-wetter", Wetter); customElements.define("sw-platz", Platz);
+customElements.define("sw-wetter", Wetter); customElements.define("sw-platz", Platz); customElements.define("sw-warnungen", Warnungen);
 export { sag };

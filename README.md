@@ -2,7 +2,7 @@
 
 Strom & Wärme als eigenes Programm auf dem eigenen Server. Home Assistant ist dabei ein Gerät von vielen.
 
-**Stand 0.1.1:** Anmeldung, Update-Center, Sicherungen, Fehler-Check und anonyme Tickets. Dazu Home Assistant, DWD und NINA als Quellen und das Modul Wetter mit dem Wetter jetzt und amtlichen Meldungen.
+**Stand 0.1.2:** Anmeldung, Update-Center, Sicherungen, Fehler-Check und anonyme Tickets. Dazu Home Assistant, DWD und NINA als Quellen und das Modul Wetter mit amtlichen und eigenen Warnungen, Vorhersage und Regenradar.
 
 ## Installieren
 

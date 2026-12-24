@@ -13,7 +13,7 @@ const TITEL: Record<string, string> = { heute: "Heute", wetter: "Wetter", verbin
 const NAV: [string, string, Symbol, string, string][] = [["heute", "Heute", "haus", "#6f97e8", ""], ["wetter", "Wetter", "wind", "#38bdf8", ""], ["protokoll", "Protokoll", "liste", "#94a3b8", "nurgross"], ["einstellen", "Einstellen", "zahn", "#2dd4bf", ""]];
 // Unterseiten: Titel und wohin „Zurück“ führt
 const UNTER: Record<string, [string, string]> = { "verbindungen/ha": ["Home Assistant", "verbindungen"], "verbindungen/geraete": ["Geräte auswählen", "verbindungen"], "verbindungen/dienst": ["Dienst verbinden", "verbindungen"], "verbindungen/ort": ["Dein Ort", "verbindungen"],
-  "wetter/plaetze": ["Wetter einrichten", "wetter"], "wetter/platz": ["Platz", "wetter/plaetze"], "wetter/alle": ["Gerät auswählen", "wetter/plaetze"], "tickets/neu": ["Neues Ticket", "tickets"] };
+  "wetter/plaetze": ["Quellen", "wetter"], "wetter/warnungen": ["Eigene Warnungen", "wetter"], "wetter/platz": ["Platz", "wetter/plaetze"], "wetter/alle": ["Gerät auswählen", "wetter/plaetze"], "tickets/neu": ["Neues Ticket", "tickets"] };
 wendeAn();
 
 class App extends LitElement {

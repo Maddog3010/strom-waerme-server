@@ -27,6 +27,9 @@ SCHRITTE = [
       raum TEXT NOT NULL DEFAULT '', art TEXT NOT NULL, zuordnung TEXT NOT NULL DEFAULT '{}', richtung INTEGER NOT NULL DEFAULT 0, fehlt INTEGER NOT NULL DEFAULT 0, angelegt INTEGER NOT NULL, UNIQUE(verbindung, fremd));
     CREATE TABLE platz(modul TEXT NOT NULL, platz TEXT NOT NULL, verbindung INTEGER REFERENCES verbindung(id) ON DELETE CASCADE, geraet INTEGER REFERENCES geraet(id) ON DELETE CASCADE, PRIMARY KEY(modul, platz));
     """,
+    """
+    CREATE TABLE wetter_tag(tag TEXT PRIMARY KEY, tmin REAL, tmax REAL, boeen REAL, regen REAL, stufe INTEGER NOT NULL DEFAULT 0);
+    """,
 ]
 
 

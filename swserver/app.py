@@ -19,9 +19,10 @@ from starter import sicherung
 from starter.paket import MAX_PAKET, PaketFehler, lies_json
 
 from .kern.benutzer import Abgelehnt, Benutzer
-from .kern.einstellungen import Einstellungen
+from .kern.einstellungen import FELDER, Einstellungen
 from .kern.speicher import Protokoll, Speicher
 from .kern.updates import Updates
+from .module import gefahren as gf
 from .module import wetter
 from .module.plaetze import MODULE, Module
 from .pruefung import check
@@ -38,7 +39,9 @@ KOPF = {
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cross-Origin-Opener-Policy": "same-origin",
 }
 NAMEN = {"kanal": "Update-Kanal", "suchen": "Updates suchen", "korrekturen_auto": "Korrekturen nachts einspielen", "neues_auto": "Neue Funktionen nachts einspielen",
-         "update_zeit": "Uhrzeit für Updates", "sicherung_zeit": "Uhrzeit für Sicherungen", "melden": "Version und Abstürze melden", "zeitzone": "Zeitzone"}
+         "update_zeit": "Uhrzeit für Updates", "sicherung_zeit": "Uhrzeit für Sicherungen", "melden": "Version und Abstürze melden", "zeitzone": "Zeitzone",
+         "w_sturm_an": "Warnung bei Sturm", "w_gewitter_an": "Warnung bei Gewitter", "w_regen_an": "Warnung bei Starkregen", "w_glaette_an": "Warnung bei Frost und Glätte", "w_hitze_an": "Warnung bei Hitze",
+         "w_sturm": "Sturm ab km/h", "w_regen": "Starkregen ab mm", "w_glaette": "Frost ab °C", "w_hitze": "Hitze ab °C"}
 
 
 class Kern:
@@ -57,6 +60,7 @@ class Kern:
         self.hoerer: dict[web.WebSocketResponse, str] = {}
         self.dienste_fehler: list[str] = []
         self.verb, self.module = Verwaltung(self), Module(self)
+        self.waechter = wetter.Waechter(self)
         self._werte_uhr: asyncio.TimerHandle | None = None
 
     def melde(self, was: str) -> None:
@@ -302,7 +306,7 @@ async def einstellungen_setzen(req):
         neu = k.e.setze(d)
     except ValueError as err:
         return fehler(400, f"„{NAMEN.get(str(err), 'Diese Einstellung')}“ hat einen ungültigen Wert.")
-    wort = lambda v: {True: "an", False: "aus", "beta": "Beta", "stabil": "Stabil"}.get(v, v)  # noqa: E731
+    wort = lambda v: ("an" if v else "aus") if isinstance(v, bool) else {"beta": "Beta", "stabil": "Stabil"}.get(v, v)  # noqa: E731
     for n, (alt, jetzt) in neu.items():
         k.p.schreib(req["wer"]["name"], "einstellung", f"{NAMEN[n]}: {wort(jetzt)}", f"vorher {wort(alt)}")
     if "melden" in neu and not k.e["melden"]:
@@ -311,6 +315,9 @@ async def einstellungen_setzen(req):
         k.sp.setze("update.neu", None)
         k.starte(k.updates.pruefen(req["wer"]["name"]))
     k.melde("einstellungen")
+    if any(n.startswith("w_") for n in neu):
+        k.waechter.schritt()
+        k.melde("werte")
     return gut(einstellungen=k.e.alle())
 
 
@@ -495,6 +502,31 @@ async def modul(req):
     return gut(**k.module.zeige(m), lage=wetter.lage(k))
 
 
+@r.get("/api/wetter/radar")
+@darf()
+async def radar_karte(req):
+    if not (x := wetter.radarbild(req.app[K])):
+        return fehler(400, "Das Modul Wetter ist noch nicht eingerichtet.")
+    return gut(**x)
+
+
+@r.get("/api/wetter/radar/bilder")
+@darf()
+async def radar_bilder(req):
+    """Alle Bilder hintereinander, je Feld ein Byte mit der Farbklasse."""
+    d = req.app[K].verb.laufend.get("dwd")
+    if not d or not d.radar_paket:
+        raise web.HTTPNotFound
+    return web.Response(body=d.radar_paket, content_type="application/octet-stream", headers={"Content-Encoding": "gzip"})
+
+
+@r.get("/api/wetter/rueckblick")
+@mensch
+async def wetter_rueckblick(req):
+    k = req.app[K]
+    return gut(**wetter.rueckblick(k), grenzen={n: k.e[n] for n in FELDER if n.startswith("w_")}, arten={a: x for a, x in gf.ARTEN.items()}, bereit=k.module.zeige("wetter")["bereit"])
+
+
 @r.get("/api/module/{modul}/plaetze/{platz}")
 @admin
 async def platz(req):
@@ -643,6 +675,20 @@ async def takt(k: Kern) -> None:
         await asyncio.sleep(max(1, 60 - dt.datetime.now().second))
 
 
+async def wache(k: Kern) -> None:
+    """Der Wächter über das Wetter. Ein Fehler steht im Fehler-Check und hält ihn nicht an."""
+    while True:
+        await asyncio.sleep(20)
+        try:
+            k.waechter.schritt()
+            if "Wetter" in k.dienste_fehler:
+                k.dienste_fehler.remove("Wetter")
+        except Exception:
+            if "Wetter" not in k.dienste_fehler:
+                LOG.exception("Wetter: Prüfung fehlgeschlagen")
+                k.dienste_fehler.append("Wetter")
+
+
 async def _nacht(k: Kern, jetzt: dt.datetime) -> None:
     heute = jetzt.date().isoformat()
     if jetzt.strftime("%H:%M") >= k.e["sicherung_zeit"] and k.sp.wert("sicherung.tag") != heute and k.benutzer.eingerichtet:
@@ -667,14 +713,14 @@ def baue(kern: Kern, mit_takt: bool = True) -> web.Application:
     async def leben(_):
         kern.http = aiohttp.ClientSession(headers={"User-Agent": f"strom-waerme-server/{kern.version}"})
         kern.verb.los()
-        t = asyncio.create_task(takt(kern)) if mit_takt else None
+        dauer = [asyncio.create_task(x(kern)) for x in (takt, wache)] if mit_takt else []
         yield
         for ws in list(kern.hoerer):
             await ws.close(code=1001)
         await kern.verb.ende()
-        for x in [*laeufer, *([t] if t else [])]:
+        for x in [*laeufer, *dauer]:
             x.cancel()
-        await asyncio.gather(*laeufer, *([t] if t else []), return_exceptions=True)
+        await asyncio.gather(*laeufer, *dauer, return_exceptions=True)
         await kern.http.close()
         kern.sp.close()
 

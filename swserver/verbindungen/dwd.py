@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import gzip
 import io
 import os
 import re
@@ -10,7 +11,7 @@ import time
 import zipfile
 from xml.etree import ElementTree
 
-from . import orte
+from . import orte, radar
 from .dienst import Aufgabe, Dienst, Stoerung, hole
 
 UTC = dt.timezone.utc
@@ -121,7 +122,11 @@ class DWD(Dienst):
         self.a_warn = Aufgabe("Warnungen", 300, self._warnungen)
         self.a_mess = Aufgabe("Messwerte", 600, self._messung)
         self.a_vor = Aufgabe("Vorhersage", 3600, self._vorhersage)
-        self.aufgaben = [self.a_warn, self.a_mess, self.a_vor]
+        self.radar: dict | None = None
+        self.radar_paket = b""
+        self.radar_gesehen = 0.0
+        self.a_radar = Aufgabe("Radar", 300, self._radar)
+        self.aufgaben = [self.a_warn, self.a_mess, self.a_vor, self.a_radar]
 
     async def _messung(self) -> None:
         for s in orte.stationen(self.ort["lat"], self.ort["lon"], messung=True):
@@ -139,6 +144,28 @@ class DWD(Dienst):
                 self.stunden, self.vorher_ort = await asyncio.to_thread(lies_vorhersage, roh), s
                 return
         raise Stoerung("In der Nähe gibt es keine Vorhersage des DWD.")
+
+    async def _radar(self) -> None:
+        """Alle fünf Minuten, solange in der Nähe Regen fällt, bald Regen kommt oder jemand zuschaut. Sonst reicht alle halbe Stunde, denn jedes Bild reicht zwei Stunden voraus."""
+        t = int((time.time() - 150) // 300 * 300)
+        for i in range(4):
+            name = dt.datetime.fromtimestamp(t - i * 300, UTC).strftime("composite_rv_%Y%m%d_%H%M.tar")
+            roh = await hole(self.k.http, f"{self.offen}/weather/radar/composite/rv/{name}", wer="Das Radar des DWD", json=False, grenze=30_000_000)
+            if roh:
+                break
+        else:
+            raise Stoerung("Das Radar des DWD liefert gerade keine Bilder.")
+        r = await asyncio.to_thread(radar.lies, roh, self.ort["lat"], self.ort["lon"])
+        self.radar_paket = await asyncio.to_thread(gzip.compress, b"".join(b.pop("bild") for b in r["bilder"]), 6)
+        self.radar = {**r, "stand": r["bilder"][0]["zeit"]}
+        bald = any((s["regen"] or 0) > 0 for s in self.stunden if 0 <= s["zeit"] - time.time() <= 3 * 3600)
+        self.a_radar.alle = 300 if r["regen_in_der_naehe"] or bald or time.time() - self.radar_gesehen < 600 else 1800
+
+    def schaut_radar(self) -> None:
+        self.radar_gesehen = time.time()
+        if time.time() - self.a_radar.gut > 400 and not self.a_radar.fehler and self.a_radar.gut:
+            self.a_radar.dran = 0
+            self.weck.set()
 
     async def _frage(self, typ: str, filter_: str) -> dict:
         d = await hole(self.k.http, f"{self.karte}/geoserver/dwd/ows", wer="Der Warndienst des DWD", params={

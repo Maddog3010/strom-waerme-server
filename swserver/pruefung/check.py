@@ -21,9 +21,12 @@ from starter.paket import lade_schluessel, lies_json
 from starter.sicherung import liste as sicherungen
 from starter.sicherung import pruefe_datei
 
+from ..module import gefahren as gf
+from ..module import wetter
+
 FORM = 1
 MAX_ZEICHEN = 40_000
-GRUPPEN = {"anzeige": "Anzeige und Bedienung", "geraete": "Geräte und Dienste", "server": "Server und Updates"}
+GRUPPEN = {"anzeige": "Anzeige und Bedienung", "geraete": "Geräte und Verbindungen", "wetter": "Wetter und Warnungen", "server": "Server und Updates"}
 
 
 @dataclass
@@ -189,7 +192,7 @@ async def _(k, m):
             Glied("Filter", f"{ohne} davon zeigt erst „Alle“, weil sie zu keinem Modul passen", True), Glied("Ausgeblendet", "Was in Home Assistant deaktiviert ist, erscheint hier nicht", True)]
 
 
-@punkt("geraete.wetter", "Wetter ist alt oder stimmt nicht", "Ort, Messwerte, Vorhersage")
+@punkt("wetter.alt", "Wetter ist alt oder stimmt nicht", "Ort, Messwerte, Vorhersage")
 async def _(k, m):
     d = k.verb.laufend.get("dwd")
     if not d:
@@ -203,7 +206,7 @@ async def _(k, m):
             Glied("Eigene Geräte", f"{len(still)} ohne Wert, dafür gilt der DWD" if still else f"{len(eigen)} liefern Werte" if eigen else "keine, es gilt der DWD", not still, "geraet", "Ein eigenes Gerät liefert gerade nichts. Solange gilt der DWD.", ZU_WETTER)]
 
 
-@punkt("geraete.warnung", "Eine amtliche Warnung fehlt", "Warngebiet, letzter Abruf")
+@punkt("wetter.amtlich", "Eine amtliche Warnung fehlt", "Warngebiet, letzter Abruf")
 async def _(k, m):
     d, n = k.verb.laufend.get("dwd"), k.verb.laufend.get("nina")
     if not d:
@@ -214,6 +217,34 @@ async def _(k, m):
         return [*r, Glied("NINA", "ist nicht verbunden. Meldungen des Bevölkerungsschutzes fehlen deshalb.", False, "einstellung", "NINA ist noch nicht verbunden.", ZU_WETTER)]
     a = n.aufgaben[0]
     return [*r, Glied("NINA", a.fehler or (f"abgerufen vor {dauer(time.time() - a.gut)}, {anzahl(len(n.meldungen), 'Meldung', 'Meldungen')}" if a.gut else "wird abgerufen"), None if not a.gut and not a.fehler else a.frisch and not a.fehler, "geraet", f"{a.fehler} Schau solange auf warnung.bund.de nach.")]
+
+
+@punkt("wetter.eigen", "Eine eigene Warnung fehlt oder stimmt nicht", "Schalter, Grenze, Werte")
+async def _(k, m):
+    d = k.verb.laufend.get("dwd")
+    if not d:
+        return [Glied("Einrichtung", "Der DWD ist nicht verbunden", False, "einstellung", "Auf dem Platz „Vorhersage und Warnungen“ fehlt der DWD.", ZU_WETTER)]
+    g, l = wetter.grenzen(k), wetter.lage(k)
+    zu = {"titel": "Zu den Warnungen", "ziel": "wetter/warnungen"}
+    r = [Glied("Schalter", f"{len(g)} von {len(gf.ARTEN)} sind an", len(g) == len(gf.ARTEN), "einstellung", "Nicht alle eigenen Warnungen sind eingeschaltet: " + ", ".join(t[0] for a, t in gf.ARTEN.items() if a not in g) + " fehlt.", zu)]
+    zeig = {"sturm": ("boeen", "Böen", "km/h"), "glaette": ("temp", "Temperatur", "°C"), "hitze": ("temp", "Temperatur", "°C"), "regen": ("regenrate", "Regen", "mm/h")}
+    for a, (n, wort, ein) in zeig.items():
+        if a in g:
+            w = l["werte"].get(n)
+            r.append(Glied(gf.ARTEN[a][0], f"Grenze {g[a]} {gf.ARTEN[a][4]}, {wort} jetzt {f'{w["wert"]:g} {ein}'.replace('.', ',') if w else 'unbekannt'}", True))
+    r.append(Glied("Glaubwürdig", "ein Messwert passt nicht zur Umgebung und zählt nicht" if l["seltsam"] else "alle Messwerte passen zur Umgebung", not l["seltsam"], "geraet", "Dein Gerät liefert einen Wert, der weit neben allen anderen liegt. Prüfe Standort und Batterie.", ZU_WETTER))
+    return [*r, Glied("Ergebnis", anzahl(sum(x["eigen"] for x in l["gefahren"]), "eigene Warnung", "eigene Warnungen") + " in den nächsten 48 Stunden", True)]
+
+
+@punkt("wetter.radar", "Radar ist leer oder alt", "Letztes Bild, Bilder voraus")
+async def _(k, m):
+    d = k.verb.laufend.get("dwd")
+    if not d:
+        return [Glied("Einrichtung", "Der DWD ist nicht verbunden", False, "einstellung", "Auf dem Platz „Vorhersage und Warnungen“ fehlt der DWD.", ZU_WETTER)]
+    a, x = d.a_radar, d.radar
+    return [Glied("Abruf", a.fehler or (f"vor {dauer(time.time() - a.gut)}" if a.gut else "läuft gerade"), None if not a.gut and not a.fehler else not a.fehler, "geraet", f"{a.fehler} Der Server versucht es weiter."),
+            Glied("Bilder", f"{len(x['bilder'])}, das erste ist {dauer(time.time() - x['stand'])} alt" if x else "noch keines", bool(x) if a.gut else None, "geraet", "Der DWD hat keine Bilder geschickt."),
+            Glied("Regen", "in der Nähe" if x and x["regen_in_der_naehe"] else "keiner im Umkreis von 120 km. Dann ist die Karte leer.", True)]
 
 
 # ---------------------------------------------------------------- Server und Updates
@@ -330,7 +361,7 @@ def _privates(k) -> list[tuple[str, str]]:
         r.append((urlsplit(ha.url).hostname or "", "<Adresse>"))
     for g in k.verb.gewaehlt():
         r += [(g["name"], "<Gerät>"), (g["raum"], "<Raum>")]
-    return sorted({x for x in r if len(x[0]) > 2}, key=lambda x: -len(x[0]))
+    return sorted({x for x in r if len(x[0]) > 2}, key=lambda x: (-len(x[0]), x[1] != "<Ort>", x))
 
 
 def verdecke(k, x):

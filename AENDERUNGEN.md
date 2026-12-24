@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.1.2
+
+- Neu: Eigene Warnungen. Sturm, Gewitter, Starkregen, Frost, Glätte und Hitze aus deinen Messwerten, der Vorhersage und dem Radar. Die Grenzen bestimmst du.
+- Neu: Vorhersage. 48 Stunden mit Temperatur, Böen und Regen, dazu sieben Tage.
+- Neu: Regenradar. Karte um deinen Ort und der Regen der nächsten zwei Stunden, ohne fremde Kartendienste.
+- Neu: Ein Satz sagt alles. Oben steht, was gerade gilt und was kommt. Jede Gefahr steht nur einmal da, mit Grund.
+- Neu: Rückblick auf 30 Tage. Du siehst, wie oft eine Warnung gegriffen hätte.
+- Neu: Unsinnige Messwerte zählen nicht. Meldet ein Sensor 200 km/h bei Flaute, gilt der DWD.
+
 ## 0.1.1
 
 - Neu: Home Assistant. Geräte auswählen wie unter „Geräte & Dienste“: Integration, dann Gerät, dann Haken. Der Server liest nur.

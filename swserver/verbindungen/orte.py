@@ -71,6 +71,11 @@ def ort(i: str) -> dict | None:
     return o if o and o["plz"] == p else None
 
 
+@lru_cache(1)
+def _umlaute() -> dict[str, str]:
+    return {flach: n for _, n, _, _, _, flach in reversed(_orte()[1])}
+
+
 def km(a_lat: float, a_lon: float, b_lat: float, b_lon: float) -> float:
     a, b, c = math.radians(a_lat), math.radians(b_lat), math.radians(b_lon - a_lon)
     return 6371 * 2 * math.asin(math.sqrt(math.sin((b - a) / 2) ** 2 + math.cos(a) * math.cos(b) * math.sin(c / 2) ** 2))
@@ -78,7 +83,7 @@ def km(a_lat: float, a_lon: float, b_lat: float, b_lon: float) -> float:
 
 def stationen(lat: float, lon: float, messung: bool = False, zahl: int = 4) -> list[dict]:
     """Die nächsten Stationen. Mit `messung` nur solche, die gemessene Werte melden. Bergstationen weit über ihrer Umgebung zählen nach hinten."""
-    alle = [{"id": i, "name": s[0], "km": round(km(lat, lon, s[1], s[2]), 1), "hoehe": s[3]} for i, s in _stationen().items() if (s[4] or not messung) and abs(s[1] - lat) < 1.5]
+    alle = [{"id": i, "name": _umlaute().get(_platt(s[0]), s[0]), "km": round(km(lat, lon, s[1], s[2]), 1), "hoehe": s[3]} for i, s in _stationen().items() if (s[4] or not messung) and abs(s[1] - lat) < 1.5]
     nah = sorted(alle, key=lambda s: s["km"])[:12]
     if not nah:
         return []

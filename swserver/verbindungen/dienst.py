@@ -75,6 +75,7 @@ class Dienst:
     def __init__(self, k) -> None:
         self.k = k
         self.aufgaben: list[Aufgabe] = []
+        self.weck = asyncio.Event()
 
     async def lauf(self) -> None:
         while True:
@@ -83,7 +84,11 @@ class Dienst:
                 await a.los()
             if faellig:
                 self.k.melde_werte()
-            await asyncio.sleep(max(1, min(a.dran for a in self.aufgaben) - time.time()))
+            self.weck.clear()
+            try:
+                await asyncio.wait_for(self.weck.wait(), max(1, min(a.dran for a in self.aufgaben) - time.time()))
+            except asyncio.TimeoutError:
+                pass
 
     def stand(self) -> dict:
         f = next((a for a in self.aufgaben if a.fehler), None)

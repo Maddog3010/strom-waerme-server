@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import time
 from types import SimpleNamespace
 
 import aiohttp
@@ -26,6 +27,10 @@ async def einmal(ort: str) -> list[str]:
             if a.fehler:
                 fehler.append(f"{a.titel}: {a.fehler}")
         print(f"  gemessen: {d.messung}\n  jetzt laut Vorhersage: {d.stunde()}\n  Warngebiet: {d.zelle}, {len(d.warnungen)} Warnungen, {len(n.meldungen)} Meldungen")
+        if d.radar:
+            print(f"  Radar: {len(d.radar['bilder'])} Bilder, Stand vor {(time.time() - d.radar['stand']) / 60:.0f} Minuten, am Ort {[b['hier'] for b in d.radar['bilder']][::6]} mm/h, Regen in der Nähe: {d.radar['regen_in_der_naehe']}")
+        if not d.radar or len(d.radar["bilder"]) < 20:
+            fehler.append("Das Radar ist unvollständig.")
         if not d.messung:
             fehler.append("Keine Station liefert Messwerte.")
         elif not {"temp", "wind", "boeen", "druck"} <= d.messung.keys():

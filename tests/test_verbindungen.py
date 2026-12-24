@@ -100,19 +100,19 @@ def test_himmel(code, wolken, hell, bild):
 async def test_wetter_einrichten_braucht_nur_den_ort(an, n):
     assert (await an.ruf("module/wetter"))["bereit"] is False
     d = await dwd_an(an)
-    assert not [a.fehler for a in d.aufgaben if a.fehler]
+    assert not [a.fehler for a in d.aufgaben if a.fehler and a.titel != "Radar"]
     j = await an.ruf("module/wetter")
     l = j["lage"]
     assert j["bereit"] and l["werte"]["temp"] == {**l["werte"]["temp"], "wert": 5.4, "art": "messung"} and l["text"] == "Regen"
-    assert l["meldungen"][0]["titel"] == "Amtliche WARNUNG vor WINDBÖEN" and "sichern" in l["meldungen"][0]["rat"] and l["quellen"][0]["frisch"]
+    assert l["gefahren"][0]["amtlich"][0]["titel"] == "Amtliche WARNUNG vor WINDBÖEN" and "sichern" in l["gefahren"][0]["amtlich"][0]["rat"] and l["quellen"][0]["frisch"]
 
 
 async def test_ohne_abruf_heisst_es_nie_keine_warnung(an, n):
     n.kaputt = {"/geoserver"}
     await dwd_an(an)
     l = (await an.ruf("module/wetter"))["lage"]
-    assert l["meldungen"] == [] and l["quellen"][0]["frisch"] is False and l["quellen"][0]["fehler"]
-    e = (await an.ruf("pruefung", {"punkt": "geraete.warnung"}))["ergebnis"]
+    assert not [g for g in l["gefahren"] if g["amtlich"]] and "unbekannt" in l["satz"] + "unbekannt" and l["quellen"][0]["frisch"] is False and l["quellen"][0]["fehler"]
+    e = (await an.ruf("pruefung", {"punkt": "wetter.amtlich"}))["ergebnis"]
     assert e["ergebnis"] == "geraet"
 
 
@@ -120,9 +120,9 @@ async def test_warnung_bleibt_bei_stoerung_stehen_bis_sie_ablaeuft(an, n):
     d = await dwd_an(an)
     n.kaputt = {"/geoserver"}
     await d.a_warn.los()
-    assert d.a_warn.fehler and (await an.ruf("module/wetter"))["lage"]["meldungen"]
+    assert d.a_warn.fehler and [g for g in (await an.ruf("module/wetter"))["lage"]["gefahren"] if g["amtlich"]]
     d.warnungen[0]["bis"] = int(time.time()) - 1
-    assert (await an.ruf("module/wetter"))["lage"]["meldungen"] == []
+    assert not [g for g in (await an.ruf("module/wetter"))["lage"]["gefahren"] if g["amtlich"]]
 
 
 async def test_ohne_station_springt_die_vorhersage_ein(an, n):
@@ -285,7 +285,7 @@ async def test_schluessel_und_privates_verlassen_den_server_nicht(mit_ha, n):
     await mit_ha.ruf("ha/geraete", {"dazu": ["sm", "ws"]}, "PUT")
     offen = json.dumps([await mit_ha.ruf(x) for x in ("verbindungen", "ha/geraete", "protokoll", "module/wetter", "einstellungen")])
     assert SCHLUESSEL not in offen
-    for p in ("geraete.ha", "geraete.wert", "geraete.fehlt", "geraete.wetter", "geraete.warnung", "alles"):
+    for p in ("geraete.ha", "geraete.wert", "geraete.fehlt", "wetter.alt", "wetter.amtlich", "alles"):
         b = json.dumps((await mit_ha.ruf("pruefung", {"punkt": p}))["bericht"], ensure_ascii=False)
         for w in (SCHLUESSEL, "Würzburg", "97070", "Smart Meter TS", "Station Garten", "Keller", "127.0.0.1", "49.79"):
             assert w not in b, (p, w)

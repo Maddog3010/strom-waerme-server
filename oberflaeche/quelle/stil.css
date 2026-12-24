@@ -57,3 +57,9 @@ summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:n
 .unten{position:sticky;z-index:4;bottom:calc(98px + env(safe-area-inset-bottom));margin-top:14px;padding:10px 12px 10px 20px;background:var(--gl),color-mix(in srgb,var(--grund) 92%,transparent)}
 @media(min-width:900px){.waehler{grid-template-columns:300px minmax(0,1fr)}.gruppe[aria-pressed=true]{background:var(--ta);border-color:var(--ra)}.unten{bottom:20px}}
 .app main>*>.r>select{background-color:color-mix(in srgb,var(--grund) 60%,transparent)}form.k{align-content:start}
+/* Diagramme und Radar */
+.satz{margin-top:8px;font-weight:500}.ablesen{min-height:2.9em}.dia{display:block;touch-action:pan-y;margin-top:4px;max-width:100%}.dia text{font:500 12px Roboto;fill:var(--ll)}.dia .t{fill:var(--l);font-weight:600}
+.saeulen{display:flex;align-items:flex-end;gap:3px;height:72px;margin:12px 0 4px}.saeulen i{flex:1;border-radius:4px 4px 2px 2px;background:linear-gradient(#93c5fd,#3b82f6)}
+.tag{gap:10px}.tag>b{width:3.3em}.spanne{flex:1;display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}.spanne span{width:2.4em;text-align:right}.spanne span:last-child{text-align:left}.spanne i{flex:1;height:7px;border-radius:9px;background:var(--li);position:relative}.spanne u{position:absolute;top:0;bottom:0;border-radius:9px;background:linear-gradient(90deg,#38bdf8,#fbbf24);min-width:7px}.neben{width:5em;text-align:right;flex:none}
+.karte-r{display:block;width:100%;aspect-ratio:1;border-radius:18px;margin:12px 0}.skala{display:flex;gap:2px;margin-top:12px}.skala i{flex:1;height:7px;border-radius:3px}input[type=range]{flex:1;min-width:0;min-height:44px;accent-color:var(--ak)}
+.warnart{display:grid;gap:10px}.streifen{display:flex;gap:3px;margin:12px 0 8px}.streifen i{flex:1;max-width:26px;height:30px;border-radius:5px}sw-stunden,sw-radar{display:block}.stufenfarbe{width:16px;height:16px;border-radius:50%;flex:none}
