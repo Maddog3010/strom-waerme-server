@@ -4,15 +4,22 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from urllib.parse import urlsplit
 
 from . import arten, orte
 from .dienst import LOG, Stoerung
 from .dwd import DWD
+from . import fronius
+from .fronius import Fronius
 from .ha import HA, SUPERVISOR, Leitung, adresse, direkt, schluessel_von_ha
 from .nina import NINA
 
 DIENSTE = {"dwd": DWD, "nina": NINA}
-NAMEN = {"ha": "Home Assistant", "dwd": "DWD", "nina": "NINA"}
+NAMEN = {"ha": "Home Assistant", "dwd": "DWD", "nina": "NINA", "fronius": "Fronius"}
+
+
+def watt(w: float) -> str:
+    return arten.schreib(abs(w) / 1000, "kW") if abs(w) >= 1000 else arten.schreib(abs(w), "W")
 
 
 class Verwaltung:
@@ -32,7 +39,7 @@ class Verwaltung:
             self._starte(v)
 
     def _starte(self, v: dict) -> None:
-        x = HA(self.k, v["adresse"], v["geheim"]) if v["art"] == "ha" else DIENSTE[v["art"]](self.k)
+        x = HA(self.k, v["adresse"], v["geheim"]) if v["art"] == "ha" else Fronius(self.k, v["adresse"]) if v["art"] == "fronius" else DIENSTE[v["art"]](self.k)
         self.laufend[v["art"]] = x
         self.aufgaben[v["art"]] = asyncio.get_running_loop().create_task(self._lauf(v["art"], x))
 
@@ -76,6 +83,18 @@ class Verwaltung:
         await l.ws.close()
         await self._speichere("ha", SUPERVISOR, "", wer)
 
+    async def verbinde_fronius(self, wo: str, wer: str) -> bool:
+        """Gibt zurück, ob ein Zähler dranhängt. Ohne ihn bleibt der Platz am Netzanschluss frei."""
+        url = fronius.adresse(wo[:200])
+        x = await fronius.pruefe(self.k.http, url)
+        await self._speichere("fronius", url, "", wer, () if x["zaehler"] else ("zaehler",))
+        return x["zaehler"]
+
+    async def suche_fronius(self, seite: str) -> list[dict]:
+        ha = self.ha
+        bekannt = [fronius.adresse(u) for g in (ha.geraete.values() if ha else []) if "fronius" in str(g.get("manufacturer")).lower() and (u := g.get("configuration_url")) and str(u).startswith("http")]
+        return await fronius.suche(self.k.http, list(dict.fromkeys(bekannt)), [seite, urlsplit(ha.url).hostname or ""] if ha else [seite])
+
     async def verbinde_dienst(self, art: str, ort_id: str, wer: str) -> None:
         if art not in DIENSTE:
             raise Stoerung("Diesen Dienst gibt es noch nicht.")
@@ -94,18 +113,18 @@ class Verwaltung:
             return
         self.sp.setze("ort", o)
         self.k.p.schreib(wer, "verbindung", "Ort geändert" if alt else "Ort gewählt", o["name"])
-        for v in self.sp.alle("SELECT * FROM verbindung WHERE art!='ha' AND art!=?", ausser):
+        for v in self.sp.alle("SELECT * FROM verbindung WHERE art IN ('dwd','nina') AND art!=?", ausser):
             await self._beende(v["art"])
             self._starte(v)
 
-    async def _speichere(self, art: str, url: str, geheim: str, wer: str) -> None:
+    async def _speichere(self, art: str, url: str, geheim: str, wer: str, ohne: tuple = ()) -> None:
         neu = not self.sp.eine("SELECT 1 FROM verbindung WHERE art=?", art)
         self.sp.tu("INSERT INTO verbindung(art, adresse, geheim, angelegt) VALUES(?,?,?,?) ON CONFLICT(art) DO UPDATE SET adresse=excluded.adresse, geheim=excluded.geheim", art, url, geheim, int(time.time()))
         await self._beende(art)
         self._starte(self.sp.eine("SELECT * FROM verbindung WHERE art=?", art))
         if neu:
             self.k.p.schreib(wer, "verbindung", f"{NAMEN[art]} verbunden")
-        self.k.module.fuelle(art)
+        self.k.module.fuelle(art, ohne)
         self.k.melde("verbindungen")
 
     async def trenne(self, art: str, wer: str) -> None:
@@ -146,6 +165,19 @@ class Verwaltung:
         self.k.p.schreib(wer, "geraet", "Gerät ausgewählt", b["name"])
         ha.neu_waehlen.set()
         return i
+
+    def passe_an(self, i: int, erlaubt: list[str]) -> None:
+        """Ein Gerät kommt auf einen Platz: Art prüfen und Sensoren ergänzen, die es bei der Auswahl noch nicht gab."""
+        g, ha = self.geraet(i), self.ha
+        b = ha.beschreibe(g["fremd"]) if ha and ha.geladen else None
+        if not b:
+            return
+        art = g["art"] if g["art"] in erlaubt else b["art"] if b["art"] in erlaubt else erlaubt[0]
+        alt = g["zuordnung"] if art == g["art"] else {}
+        neu = {**{n: e for n, e in arten.ordne(art, b["ent"]).items() if e not in alt.values()}, **alt}
+        if (art, neu) != (g["art"], g["zuordnung"]):
+            self.sp.tu("UPDATE geraet SET art=?, zuordnung=?, richtung=? WHERE id=?", art, json.dumps(neu), g["richtung"] if art == g["art"] else 0, i)
+            ha.neu_waehlen.set()
 
     def lass(self, i: int, wer: str) -> None:
         g = self.geraet(i)
@@ -203,13 +235,16 @@ class Verwaltung:
         if not haupt and "nass" in w and w["nass"]["wert"] is not None:
             haupt = "nass" if w["nass"]["wert"] else "trocken"
         if g["art"] == "zaehler" and g["richtung"] and isinstance(l := (w.get("leistung") or {}).get("wert"), float):
-            haupt = f"{arten.schreib(abs(l), 'W')} {'Bezug' if l >= 0 else 'Einspeisung'}"
+            haupt = f"{watt(l)} {'Bezug' if l >= 0 else 'Einspeisung'}"
+        if g["art"] == "zaehler" and isinstance(p := (w.get("leistung_ein") or {}).get("wert"), float):      # zwei Sensoren, je Richtung einer
+            n = p - ((w.get("leistung") or {}).get("wert") or 0)
+            haupt = f"{watt(n)} {'Einspeisung' if n > 0 else 'Bezug'}"
         ohne = [x["titel"] for x in w.values() if x["wert"] is None]
         ha = self.ha
         stand = "fehlt" if g["fehlt"] else "getrennt" if not (ha and ha.leitung) else "leer" if not w and a["rollen"] else "still" if w and len(ohne) == len(w) else "ok"
         return {"id": g["id"], "name": g["name"], "raum": g["raum"], "art": g["art"], "arttitel": a["titel"], "bild": a["bild"], "passt": a["module"], "haupt": haupt, "stand": stand, "ohne": ohne,
                 "genutzt": [f"{self.k.module.titel(p['modul'])}, {self.k.module.platz_titel(p['modul'], p['platz'])}" for p in self.sp.alle("SELECT modul, platz FROM platz WHERE geraet=?", g["id"])],
-                "frage": g["art"] == "zaehler" and "leistung" in w and not g["richtung"]}
+                "frage": g["art"] in ("zaehler", "speicher") and "leistung" in w and "leistung_ein" not in w and not g["richtung"]}
 
     def einzeln(self, i: int) -> dict:
         g = self.geraet(i)

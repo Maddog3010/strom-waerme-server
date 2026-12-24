@@ -69,3 +69,12 @@ summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:n
 @keyframes puls{50%{filter:brightness(1.22)}}
 .wand{display:grid;gap:14px}.wand .held{min-height:220px}.werte{display:grid;grid-template-columns:1fr 1fr;gap:14px}.werte b{font-size:1.15rem;display:block}.unten2{display:grid;gap:14px}
 @media(min-width:900px){.an-der-wand .kopf{display:none}.an-der-wand{padding-bottom:20px}.wand{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}.wand .rechts{grid-column:2;grid-row:1/span 2}.unten2{grid-column:1;grid-template-columns:1.4fr 1fr;align-items:start}.wand .neben{width:4.4em}.wand .held{min-height:0;height:min(44dvh,360px)}.wand .gross{font-size:3.6rem}.wand .satz{font-size:1.15rem}.wand .z.tag{padding:5px 0}}
+/* Energie */
+.fluss{position:relative}.fluss>svg{position:absolute;inset:0}.kn{position:absolute;transform:translate(-50%,-29px);text-align:center;width:112px}.kn>.gi{margin:0 auto}.kn b{display:block;font-size:1.1rem;line-height:1.25;white-space:nowrap}.kn .mm{white-space:nowrap}
+.lauf{stroke-dasharray:2 14;animation:lauf 1.1s linear infinite}.lauf.rueck{animation-direction:reverse}@keyframes lauf{to{stroke-dashoffset:-16}}
+.kacheln{display:grid;grid-template-columns:1fr 1fr;gap:14px}.kachel{padding:14px 16px}.kachel>b{display:block;font-size:1.45rem;margin-top:8px;white-space:nowrap}@media(min-width:900px){.kacheln{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}}
+.ring{position:relative;width:118px;height:118px}.ring>div{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center}.ring b{font-size:1.35rem}.ring .mm{font-size:.8rem;line-height:1.2;max-width:74px}
+.legende{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.875rem;margin-top:8px;color:var(--l)}.legende i{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:6px;vertical-align:-1px}.legende .strich{height:0;width:18px;border-top:2px dashed var(--t);border-radius:0;vertical-align:4px}
+.anteile{display:flex;gap:3px;height:22px;margin:4px 0 10px}.anteile i{border-radius:6px;min-width:4px}.zeile{padding:8px 0;border-top:1px solid var(--li)}.zeile>span{display:flex;align-items:center;gap:9px}.zeile b{white-space:nowrap;font-variant-numeric:tabular-nums}.zeile .mm{display:inline-block;width:46px;text-align:right}
+.blaettern{padding:0 4px;margin-bottom:14px}.gespiegelt{display:grid;transform:scaleX(-1)}sw-verlauf,sw-fronius,sw-fuehrung,sw-platz{display:block}@media(min-width:900px){.blaettern{max-width:430px}}
+.w1 .mm{overflow-wrap:anywhere}

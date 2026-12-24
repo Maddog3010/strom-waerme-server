@@ -7,8 +7,8 @@ const GRUEN = "#34d399", TUERKIS = "#2dd4bf", ORANGE = "#fb923c", BLAU = "#60a5f
 const ARTFARBE: Record<string, string> = { wind: "#38bdf8", tropfen: "#38bdf8", auto: GRUEN, akku: GRUEN, blitz: ROT, sonne: GELB, flamme: ORANGE, rollo: "#a78bfa", tor: "#a78bfa", fenster: BLAU, stecker: ORANGE, lampe: GELB, kreis: TUERKIS, ton: "#c084fc", handy: GRAU, thermo: ORANGE, link: GRAU };
 const g = (b: string, n = 42) => glas(b as Symbol, ARTFARBE[b] ?? GRAU, n);
 export const stand = (s: any) => s.art === "ok" ? chip("verbunden") : s.art === "verbindet" ? chip("verbindet", GRAU) : chip("gestört", "var(--s2)");
-const WAS: Record<string, [Symbol, string, string]> = { dwd: ["wolke", "#38bdf8", "Vorhersage, Messwerte, Warnungen"], nina: ["schild", ROT, "Meldungen des Bevölkerungsschutzes"] };
-const FOLGT: [string, [string, Symbol, string, string][]][] = [["Wetter", [["Ecowitt", "wind", "#38bdf8", "eigene Wetterstation"]]], ["Strom", [["Fronius", "sonne", GELB, "Wechselrichter und Zähler"], ["Tibber", "blitz", "#e879f9", "Preis und Verbrauch"], ["go-e, KEBA", "auto", GRUEN, "Wallbox"]]], ["Haus", [["Fritzbox", "stecker", BLAU, "Heizkörper und Steckdosen"], ["MQTT", "link", GRAU, "für eigene Geräte"]]]];
+const WAS: Record<string, [Symbol, string, string]> = { dwd: ["wolke", "#38bdf8", "Vorhersage, Messwerte, Warnungen"], nina: ["schild", ROT, "Meldungen des Bevölkerungsschutzes"], fronius: ["sonne", GELB, "Wechselrichter und Zähler, direkt im Heimnetz"] };
+const FOLGT: [string, [string, Symbol, string, string][]][] = [["Wetter", [["Ecowitt", "wind", "#38bdf8", "eigene Wetterstation"]]], ["Strom", [["Tibber", "blitz", "#e879f9", "Preis und Verbrauch"], ["go-e, KEBA", "auto", GRUEN, "Wallbox"]]], ["Haus", [["Fritzbox", "stecker", BLAU, "Heizkörper und Steckdosen"], ["MQTT", "link", GRAU, "für eigene Geräte"]]]];
 
 // Nach dem Verbinden dorthin zurück, wo jemand angefangen hat
 let dann = "";
@@ -26,14 +26,14 @@ class Verbindungen extends Seite {
     const ha = this.v("ha"), dienste = this.d.verbindungen.filter((x: any) => x.art !== "ha"), ge = this.d.geraete;
     return html`<div class="g2"><div class="stapel"><section class="k"><div class="r">${glas("haus", TUERKIS, 50)}<div class="w1"><b style="font-size:1.1rem">Home Assistant</b><span class="mm">${!ha ? "noch nicht verbunden" : ha.stand.art === "gestoert" ? ha.stand.text : this.d.ha?.geladen ? `${ge.length} von ${this.d.ha.geraete} Geräten genutzt` : "Geräte werden geladen"}</span></div>${ha ? stand(ha.stand) : nothing}</div>
         ${this.admin ? ha ? html`<div class="r um" style="margin-top:14px"><button class="b h w1" ?disabled=${!this.d.ha?.geladen} @click=${weg("verbindungen/geraete")}>Geräte auswählen</button><button class="b" @click=${weg("verbindungen/ha")}>Einstellen</button></div>` : html`<button class="b h voll" style="margin-top:14px" @click=${() => zuHa("verbindungen/geraete")}>Verbinden</button>` : nothing}</section>
-      <section class="k"><h2>Direkt verbunden</h2>${dienste.length ? dienste.map((x: any) => html`<div class="z">${glas(WAS[x.art][0], WAS[x.art][1], 40)}<div class="w1"><b>${x.name}</b><span class="mm">${x.stand.art === "gestoert" ? x.stand.text : `${this.d.ort.name}${x.stand.zeit ? ", " + wann(x.stand.zeit) : ""}`}</span></div>${stand(x.stand)}
+      <section class="k"><h2>Direkt verbunden</h2>${dienste.length ? dienste.map((x: any) => html`<div class="z">${glas(WAS[x.art][0], WAS[x.art][1], 40)}<div class="w1"><b>${x.name}</b><span class="mm">${x.stand.art === "gestoert" ? x.stand.text : `${x.art === "fronius" ? x.adresse.replace(/^http:\/\//, "") : this.d.ort?.name ?? ""}${x.stand.zeit ? ", " + wann(x.stand.zeit) : ""}`}</span></div>${stand(x.stand)}
           ${this.admin ? html`<button class="b rund rot" aria-label="${x.name} trennen" @click=${() => this.trenne(x)}>${linie("weg")}</button>` : nothing}</div>`) : html`<p class="m">Noch kein Dienst.</p>`}
         ${this.admin ? html`<div class="r um" style="margin-top:10px"><button class="b" @click=${weg("verbindungen/dienst")}>${linie("plus")}Dienst verbinden</button>${this.d.ort ? html`<button class="b" @click=${weg("verbindungen/ort")}>Ort ändern</button>` : nothing}</div>` : nothing}</section></div>
       <section class="k"><h2>Geräte, die der Server nutzt</h2>${ge.length ? ge.map((x: any) => html`<a class="z" href="/geraet/${x.id}" @click=${weg("geraet/" + x.id)}>${g(x.bild, 40)}<div class="w1"><b>${x.name}</b><span class="mm">${[x.arttitel, x.raum].filter(Boolean).join(", ")}</span></div>${geraetStand(x)}</a>`) : html`<p class="m">Noch keines. ${ha ? "Wähle aus, was der Server nutzen soll." : "Sie kommen aus Home Assistant."}</p>`}</section></div>`;
   }
   private async trenne(x: any) {
     const ha = x.art === "ha";
-    if (await frage(`${x.name} trennen?`, ha ? "Die Auswahl deiner Geräte geht dabei verloren. In Home Assistant ändert sich nichts." : x.art === "dwd" ? "Das Modul Wetter arbeitet dann nicht mehr." : "Meldungen des Bevölkerungsschutzes kommen dann nicht mehr.", "Trennen", { rot: true })) if (await this.tue(() => ruf("verbindungen/" + x.art, undefined, "DELETE").then(() => this.lade()), "Getrennt") && ha) geh("verbindungen");
+    if (await frage(`${x.name} trennen?`, ha ? "Die Auswahl deiner Geräte geht dabei verloren. In Home Assistant ändert sich nichts." : x.art === "fronius" ? "Das Modul Energie bekommt dann keine Werte mehr. Was schon gezählt ist, bleibt." : x.art === "dwd" ? "Das Modul Wetter arbeitet dann nicht mehr." : "Meldungen des Bevölkerungsschutzes kommen dann nicht mehr.", "Trennen", { rot: true })) if (await this.tue(() => ruf("verbindungen/" + x.art, undefined, "DELETE").then(() => this.lade()), "Getrennt") && ha) geh("verbindungen");
   }
   private ha() {
     const ha = this.v("ha");
@@ -52,8 +52,8 @@ class Verbindungen extends Seite {
       ${ha ? html`<section class="k"><h2>Stand</h2><div class="z erst"><div class="w1"><b>${ha.stand.art === "gestoert" ? ha.stand.text : ha.stand.art === "ok" ? `Home Assistant ${this.d.ha?.version}` : "Wird verbunden"}</b><span class="mm">${ha.stand.zeit ? "letzter Wert " + wann(ha.stand.zeit) : ""}</span></div>${stand(ha.stand)}</div><button class="b rot" @click=${() => this.trenne(ha)}>Trennen</button></section>` : nothing}</div></div>`;
   }
   private dienst() {
-    const neu = Object.keys(WAS).filter((a) => !this.v(a)), name: Record<string, string> = { dwd: "DWD", nina: "NINA" };
-    const nimm = (a: string) => this.d.ort ? this.tue(() => ruf("verbindungen/" + a, { ort: "" }), "Verbunden").then((ok) => ok && geh("verbindungen")) : geh("verbindungen/ort");
+    const neu = Object.keys(WAS).filter((a) => !this.v(a)), name: Record<string, string> = { dwd: "DWD", nina: "NINA", fronius: "Fronius" };
+    const nimm = (a: string) => a === "fronius" ? geh("energie/platz/solar") : this.d.ort ? this.tue(() => ruf("verbindungen/" + a, { ort: "" }), "Verbunden").then((ok) => ok && geh("verbindungen")) : geh("verbindungen/ort");
     return html`<div class="schmal stapel">${neu.length ? html`<section class="k"><h2>Jetzt verfügbar</h2>${neu.map((a) => html`<div class="z">${glas(WAS[a][0], WAS[a][1], 40)}<div class="w1"><b>${name[a]}</b><span class="mm">${WAS[a][2]}</span></div><button class="b h" ?disabled=${this.tut} @click=${() => nimm(a)}>Verbinden</button></div>`)}</section>` : nothing}
       <section class="k"><h2>Folgt mit den nächsten Modulen</h2>${FOLGT.flatMap(([, l]) => l.map(([n, i, f, u]) => html`<div class="z">${glas(i, f, 38)}<div class="w1"><b>${n}</b><span class="mm">${u}</span></div>${chip("folgt", GRAU)}</div>`))}<p class="mm" style="margin-top:8px">Bis dahin gehen diese Geräte über Home Assistant.</p></section></div>`;
   }
@@ -83,14 +83,14 @@ class Ort extends LitElement {
 
 // ---------------------------------------------------------------- Geräte aus Home Assistant auswählen
 class Auswahl extends Seite {
-  static properties = { ...Seite.properties, fuer: { attribute: false }, q: { state: true }, alle: { state: true }, raum: { state: true }, offen: { state: true }, wahl: { state: true } };
-  declare fuer: string; declare q: string; declare alle: boolean; declare raum: boolean; declare offen: string; declare wahl: Map<string, boolean>;
-  constructor() { super(); this.fuer = ""; this.q = ""; this.alle = false; this.raum = false; this.offen = ""; this.wahl = new Map(); }
+  static properties = { ...Seite.properties, modul: {}, fuer: { attribute: false }, q: { state: true }, alle: { state: true }, raum: { state: true }, offen: { state: true }, wahl: { state: true } };
+  declare modul: string; declare fuer: string; declare q: string; declare alle: boolean; declare raum: boolean; declare offen: string; declare wahl: Map<string, boolean>;
+  constructor() { super(); this.modul = "wetter"; this.fuer = ""; this.q = ""; this.alle = false; this.raum = false; this.offen = ""; this.wahl = new Map(); }
   hoert = ["verbindungen"];
   async hole() { return ruf("ha/geraete"); }
   private an = (x: any) => this.wahl.get(x.fremd) ?? x.da;
   private tippe(x: any) {
-    if (this.fuer) return this.tue(() => ruf("module/wetter/plaetze/" + this.fuer, { fremd: x.fremd }, "PUT").then((r) => geh("geraet/" + r.geraet)), `${x.name} ist auf dem Platz`);
+    if (this.fuer) return this.tue(() => ruf(`module/${this.modul}/plaetze/${this.fuer}`, { fremd: x.fremd }, "PUT").then((r) => geh("geraet/" + r.geraet)), `${x.name} ist auf dem Platz`);
     const w = new Map(this.wahl), neu = !this.an(x);
     neu === x.da ? w.delete(x.fremd) : w.set(x.fremd, neu);
     this.wahl = w;

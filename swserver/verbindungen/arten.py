@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-GEBAUT = {"Wetter"}
+GEBAUT = {"Wetter", "Energie"}
 ZAHL = {"km/h": ("km/h", 1), "m/s": ("km/h", 3.6), "mph": ("km/h", 1.609344), "kn": ("km/h", 1.852), "ft/s": ("km/h", 1.09728),
         "W": ("W", 1), "kW": ("W", 1000), "MW": ("W", 1e6), "Wh": ("kWh", .001), "kWh": ("kWh", 1), "MWh": ("kWh", 1000),
         "°C": ("°C", 1), "°F": ("°C", None), "K": ("°C", None), "mm": ("mm", 1), "cm": ("mm", 10), "in": ("mm", 25.4), "mm/h": ("mm/h", 1), "in/h": ("mm/h", 25.4), "l/m²": ("mm", 1),
@@ -30,14 +30,20 @@ ARTEN: dict[str, dict] = {
     "regenmelder": {"titel": "Regenmelder", "bild": "tropfen", "module": ["Wetter", "Rollläden", "Garten"], "rollen": {
         "nass": r("Es regnet", "moisture", r"regen|rain", bereich="binary_sensor"), "regenrate": r("Regen jetzt", "precipitation_intensity"),
         "regensumme": r("Regen heute", "precipitation", r"tag|heute|day|daily|today", r"monat|month|jahr|year|woche|week|total|gesamt")}},
-    "wallbox": {"titel": "Wallbox", "bild": "auto", "module": ["E-Auto", "Hausfluss"], "rollen": {"leistung": r("Leistung jetzt", "power"), "energie": r("Geladen gesamt", "energy", r"total|gesamt")}},
-    "speicher": {"titel": "Batteriespeicher", "bild": "akku", "module": ["Batteriespeicher", "Energie", "Hausfluss"], "rollen": {
-        "ladung": r("Ladung", "battery", r"soc|ladung|charge|state"), "leistung": r("Leistung jetzt", "power", r"batter|speicher|storage|akku")}},
-    "zaehler": {"titel": "Stromzähler", "bild": "blitz", "module": ["Energie", "Hausfluss", "E-Auto", "Batteriespeicher"], "rollen": {
-        "leistung": r("Leistung jetzt", "power", r"wirkleistung(?!.*(phase|l[123]))|netz|grid|saldo|total|gesamt", r"blind|schein|reactive|apparent|phase|l[123]\b|tag|heute|day|solar|pv", pflicht=True),
-        "bezug": r("Bezug vom Netz", "energy", r"bezug|bezogen|import|purchas|consumed|verbrauch.*(gesamt|total)", r"einspeis|eingespeist|export|return|blind|react|tag|heute|day|today|monat|month|jahr"),
-        "einspeisung": r("Einspeisung", "energy", r"einspeis|eingespeist|export|return|feed|produced|geliefert", r"blind|react|tag|heute|day|today|monat|month|jahr")}},
-    "solar": {"titel": "Solaranlage", "bild": "sonne", "module": ["Energie", "Hausfluss", "Solar-Prognose"], "rollen": {
+    "wallbox": {"titel": "Wallbox", "bild": "auto", "module": ["E-Auto"], "rollen": {"leistung": r("Leistung jetzt", "power"), "energie": r("Geladen gesamt", "energy", r"total|gesamt")}},
+    "speicher": {"titel": "Batteriespeicher", "bild": "akku", "module": ["Batteriespeicher", "Energie"], "rollen": {
+        "ladung": r("Ladung", "battery", r"soc|ladung|charge|state|lade", r"global"),
+        "ins_haus": r("Gibt ins Haus ab", "power", r"output home|home output|haus-?ausgang|ac.?(output|ausgang)", r"pack|batter|max|grenz|limit"),
+        "aus_haus": r("Lädt aus dem Haus", "power", r"grid input|netz-?eingang|ac.?(input|eingang)", r"pack|batter|max|grenz|limit"),
+        "module": r("Solarmodule am Speicher", "power", r"solar ?(input|power|leistung)|pv ?(input|power|leistung)", r"pv ?\d|power ?\d|max|grenz|limit"),
+        "entladen": r("Entlädt", "power", r"entlad|discharg", r"max|grenz|limit"), "laden": r("Lädt", "power", r"(?<!ent)lade|(?<!dis)charg", r"entlad|discharg|max|grenz|limit"),
+        "leistung": r("Leistung jetzt", "power", r"batter|speicher|storage|akku", r"lade|entlad|charg|input|output|eingang|ausgang|solar|pv|off|max|grenz|limit")}},
+    "zaehler": {"titel": "Stromzähler", "bild": "blitz", "module": ["Energie", "E-Auto", "Batteriespeicher"], "rollen": {
+        "leistung": r("Leistung jetzt", "power", r"wirkleistung(?!.*(phase|l[123]))|netz|grid|saldo|total|gesamt|leistung$|power$", r"blind|schein|reactive|apparent|phase|l[123]\b|tag|heute|day|solar|pv|einspeis|produ|export|durchschnitt|average|\bmax|\bmin", pflicht=True),
+        "leistung_ein": r("Einspeisung jetzt", "power", r"einspeis|export|power.?production", r"blind|schein|reactive|apparent|phase|l[123]\b|max|min|average|durchschnitt"),
+        "bezug": r("Bezug vom Netz", "energy", r"bezug|bezogen|import|purchas|consumed|verbrauch.*(gesamt|total)|stand verbrauch|meter consumption", r"einspeis|eingespeist|export|return|blind|react|tag|heute|day|today|monat|month|jahr|stunde|hour|kumul|accumul"),
+        "einspeisung": r("Einspeisung", "energy", r"einspeis|eingespeist|export|return|feed|produced|geliefert|meter production", r"blind|react|tag|heute|day|today|monat|month|jahr|stunde|hour|kumul|accumul")}},
+    "solar": {"titel": "Solaranlage", "bild": "sonne", "module": ["Energie", "Solar-Prognose"], "rollen": {
         "leistung": r("Leistung jetzt", "power", r"ac|pv|solar|leistung|power", r"blind|schein|reactive|apparent|batter"), "ertrag": r("Ertrag gesamt", "energy", r"total|gesamt", r"tag|day|heute|jahr|year|monat")}},
     "heizung": {"titel": "Heizung", "bild": "flamme", "module": ["Fenster & Heizung"], "rollen": {"klima": r("Regler", "", bereich="climate")}},
     "beschattung": {"titel": "Rollladen oder Markise", "bild": "rollo", "module": ["Rollläden", "Wetter"], "rollen": {"behang": r("Antrieb", "", bereich="cover")}},
@@ -54,7 +60,7 @@ ARTEN: dict[str, dict] = {
     "strom": {"titel": "Strommessung", "bild": "blitz", "module": ["Gerätestrom"], "rollen": {"leistung": r("Leistung jetzt", "power"), "energie": r("Verbrauch gesamt", "energy")}},
     "sonst": {"titel": "Gerät", "bild": "link", "module": [], "rollen": {}},
 }
-NAMEN = {"wallbox": r"wallbox|ladestation|go-?e ?charger|\bkeba\b|easee|openwb|evcc|charge ?point", "speicher": r"speicher|battery storage|hausbatterie|\bbyd\b|powerwall|akku ?pack|batterie(?!stand)",
+NAMEN = {"wallbox": r"wallbox|ladestation|go-?e ?charger|\bkeba\b|easee|openwb|evcc|charge ?point", "speicher": r"speicher|battery storage|hausbatterie|\bbyd\b|powerwall|zendure|hyper ?2000|solarflow|solarbank|akku ?pack|batterie(?!stand)",
          "solar": r"wechselrichter|inverter|photovolta|\bpv\b|solar(?!net)|symo|\bgen24\b", "zaehler": r"zähler|zaehler|smart ?meter|\bmeter\b|tibber|pulse|\b3em\b|\bp1\b", "regenmelder": r"regen|rain|niederschlag"}
 NAMEN = {k: re.compile(v, re.I) for k, v in NAMEN.items()}
 PERIODE = re.compile(r"\b(tag|heute|day|daily|today|täglich)\b", re.I)
@@ -107,10 +113,15 @@ def ordne(art: str, ent: list[dict]) -> dict[str, str]:
     rollen, genommen, r_ = ARTEN[art]["rollen"], set(), {}
     paare = sorted(((_punkte(ro, e), i, e["e"], n) for n, ro in rollen.items() for i, e in enumerate(ent)), key=lambda x: (-x[0], x[1]))
     for p, _, key, n in paare:
-        braucht = 14 if art == "zaehler" and n != "leistung" else 5
+        braucht = 14 if (art == "zaehler" and n != "leistung") or (art == "speicher" and n != "ladung") else 5
         if p >= braucht and n not in r_ and key not in genommen:
             r_[n] = key
             genommen.add(key)
+    if art == "speicher" and r_.keys() & {"ins_haus", "aus_haus"}:       # am Hausnetz gemessen ist genauer als an der Batterie
+        for n in ("entladen", "laden", "leistung"):
+            r_.pop(n, None)
+    elif art == "speicher" and "entladen" in r_:
+        r_.pop("leistung", None)
     return r_
 
 

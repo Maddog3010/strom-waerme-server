@@ -18,10 +18,10 @@ class Stoerung(Exception):
         self.endgueltig = endgueltig
 
 
-async def hole(http: aiohttp.ClientSession, url: str, *, wer: str, params: dict | None = None, json: bool = True, grenze: int = 12_000_000):
+async def hole(http: aiohttp.ClientSession, url: str, *, wer: str, params: dict | None = None, json: bool = True, grenze: int = 12_000_000, sek: float = 30):
     """Eine Antwort holen. 404 gibt None zurück, alles andere außer 200 ist eine Störung."""
     try:
-        async with http.get(url, params=params, timeout=aiohttp.ClientTimeout(total=30), allow_redirects=True) as a:
+        async with http.get(url, params=params, timeout=aiohttp.ClientTimeout(total=sek), allow_redirects=True) as a:
             if a.status == 404:
                 return None
             if a.status != 200:
@@ -44,8 +44,8 @@ async def hole(http: aiohttp.ClientSession, url: str, *, wer: str, params: dict 
 class Aufgabe:
     """Ein regelmäßiger Abruf mit eigenem Stand."""
 
-    def __init__(self, titel: str, alle: int, f) -> None:
-        self.titel, self.alle, self.f = titel, alle, f
+    def __init__(self, titel: str, alle: int, f, pause: int = 0) -> None:
+        self.titel, self.alle, self.f, self.pause = titel, alle, f, pause      # pause: Wartezeit nach einem Fehler, sonst wächst sie
         self.gut, self.dran, self.fehler, self.daneben = 0.0, 0.0, "", 0
 
     @property
@@ -63,7 +63,7 @@ class Aufgabe:
             self.fehler = "Die Antwort hat ein unerwartetes Format."
         if self.fehler:
             self.daneben += 1
-        self.dran = time.time() + (min(self.alle, 30 * 2 ** min(self.daneben, 5)) if self.fehler else self.alle)
+        self.dran = time.time() + ((self.pause or min(self.alle, 30 * 2 ** min(self.daneben, 5))) if self.fehler else self.alle)
         return not self.fehler
 
 

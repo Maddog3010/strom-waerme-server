@@ -14,6 +14,12 @@ MODULE = {
         "station": {"titel": "Eigener Wind und Temperatur", "frage": "Hast du eine Wetterstation?", "dienste": [], "arten": ["wetterstation", "raumklima"]},
         "regen": {"titel": "Regen vor Ort", "frage": "Hast du einen Regenmelder?", "dienste": [], "arten": ["regenmelder", "wetterstation"]},
     }},
+    "energie": {"titel": "Energie", "plaetze": {
+        "zaehler": {"titel": "Zähler am Netzanschluss", "frage": "Was misst deinen Netzanschluss?", "pflicht": True, "dienste": ["fronius"], "arten": ["zaehler"]},
+        "solar": {"titel": "Solaranlage", "frage": "Hast du eine Solaranlage?", "dienste": ["fronius"], "arten": ["solar"]},
+        "speicher": {"titel": "Speicher", "frage": "Hast du einen Batteriespeicher?", "dienste": [], "arten": ["speicher"]},
+        "reserve": {"titel": "Reserve für den Zähler", "frage": "Gibt es einen zweiten Zähler?", "dienste": [], "arten": ["zaehler"]},
+    }},
 }
 
 
@@ -35,11 +41,11 @@ class Module:
     def belegt(self, m: str) -> dict[str, dict]:
         return {x["platz"]: x for x in self.sp.alle("SELECT p.platz, p.geraet, v.art dienst FROM platz p LEFT JOIN verbindung v ON v.id=p.verbindung WHERE p.modul=?", m)}
 
-    def fuelle(self, dienst: str) -> None:
+    def fuelle(self, dienst: str, ohne: tuple = ()) -> None:
         """Ein neu verbundener Dienst kommt von selbst auf seinen Platz, wenn der noch frei ist."""
         for m, x in MODULE.items():
             for p, y in x["plaetze"].items():
-                if dienst in y["dienste"]:
+                if dienst in y["dienste"] and p not in ohne:
                     self.sp.tu("INSERT OR IGNORE INTO platz(modul, platz, verbindung) SELECT ?, ?, id FROM verbindung WHERE art=?", m, p, dienst)
 
     def setze(self, m: str, p: str, dienst: str = "", geraet: int = 0, wer: str = "") -> None:
@@ -52,6 +58,7 @@ class Module:
             if not y["arten"]:
                 raise Stoerung("Auf diesen Platz gehört ein Dienst.")
             self.k.verb.geraet(geraet)
+            self.k.verb.passe_an(geraet, y["arten"])
             self.sp.tu("INSERT OR REPLACE INTO platz(modul, platz, verbindung, geraet) VALUES(?,?,NULL,?)", m, p, geraet)
         else:
             self.sp.tu("DELETE FROM platz WHERE modul=? AND platz=?", m, p)
@@ -67,7 +74,7 @@ class Module:
                 inhalt = {"art": "dienst", "dienst": x["dienst"], "name": d.name if d else x["dienst"], "stand": d.stand() if d else {"art": "verbindet", "text": "", "zeit": 0}}
             elif x and x["geraet"]:
                 inhalt = {"art": "geraet", **{a: v for a, v in self.k.verb.zeige(self.k.verb.geraet(x["geraet"])).items() if a in ("id", "name", "haupt", "stand", "bild", "ohne")}}
-            r.append({"id": p, "titel": y["titel"], "frage": y["frage"], "pflicht": bool(y.get("pflicht")), "dienste": y["dienste"], "inhalt": inhalt})
+            r.append({"id": p, "titel": y["titel"], "frage": y["frage"], "pflicht": bool(y.get("pflicht")), "dienste": y["dienste"], "geraete": bool(y["arten"]), "inhalt": inhalt})
         return {"plaetze": r, "bereit": all(x["inhalt"] for x in r if x["pflicht"]), "gefuehrt": bool(self.sp.wert(f"modul.{m}.gefuehrt"))}
 
     def vorschlaege(self, m: str, p: str) -> list[dict]:
@@ -75,6 +82,10 @@ class Module:
         y, ha = self._platz(m, p), self.k.verb.ha
         r = [{"id": g["id"], "fremd": g["fremd"], "name": g["name"], "text": arten.ARTEN[g["art"]]["titel"], "bild": arten.ARTEN[g["art"]]["bild"], "kurz": self.k.verb.zeige(g)["haupt"], "rang": y["arten"].index(g["art"])}
              for g in self.k.verb.gewaehlt() if g["art"] in y["arten"] and not g["fehlt"]]
+        if ha and ha.geladen:                              # früher ausgewählt, damals aber noch nicht als das erkannt
+            for g in self.k.verb.gewaehlt():
+                if g["art"] not in y["arten"] and not g["fehlt"] and (b := ha.beschreibe(g["fremd"])) and b["art"] in y["arten"]:
+                    r.append({"id": g["id"], "fremd": g["fremd"], "name": g["name"], "text": arten.ARTEN[b["art"]]["titel"], "bild": arten.ARTEN[b["art"]]["bild"], "kurz": "", "rang": y["arten"].index(b["art"])})
         da = {x["fremd"] for x in r}
         if ha and ha.geladen and y["arten"]:
             for gr in ha.liste():

@@ -8,6 +8,10 @@
 4. Wähle deinen Ort. Danach arbeitet das Wetter.
 5. Verbinde Home Assistant unter „Einstellen“, „Verbindungen“. Ein Tipp genügt, ein Zugriffsschlüssel ist nicht nötig.
 
+## Energie
+
+Tippe in der Leiste auf „Energie“ und wähle deinen Stromzähler. Ein Fronius mit Smart Meter lässt sich im Heimnetz suchen, alles andere nimmst du aus Home Assistant. Solaranlage, Speicher und Reserve sind freiwillig. Beim Fronius GEN24 muss am Wechselrichter unter „Kommunikation“ die Solar API eingeschaltet sein.
+
 ## Handys
 
 Unter „Einstellen“, „Meldungen“ wählst du Handys mit der Home-Assistant-App aus. Der Server startet leise: Er schreibt erst nur auf, was er gemeldet hätte. Passt es, schaltest du ihn dort laut.

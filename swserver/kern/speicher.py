@@ -39,6 +39,10 @@ SCHRITTE = [
       vorgang INTEGER NOT NULL DEFAULT 0, leise INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX meldung_zeit ON meldung(zeit);
     """,
+    """
+    CREATE TABLE energie(zeit INTEGER PRIMARY KEY, erz REAL NOT NULL, direkt REAL NOT NULL, akku_s REAL NOT NULL, akku_n REAL NOT NULL, netz REAL NOT NULL, ein REAL NOT NULL, last REAL NOT NULL,
+      lade_s REAL NOT NULL, lade_n REAL NOT NULL, bezug REAL NOT NULL, sek REAL NOT NULL, art INTEGER NOT NULL DEFAULT 0);
+    """,
 ]
 
 

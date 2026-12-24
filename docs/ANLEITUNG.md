@@ -1,9 +1,10 @@
 # Anleitung
 
-Der Server ist in der Beta. Er kann bisher das Wetter: Vorhersage, Radar, Warnungen, Meldungen und Wandtablet. Die Daten gelten für Deutschland.
+Der Server ist in der Beta. Er kann bisher das Wetter: Vorhersage, Radar, Warnungen, Meldungen und Wandtablet. Dazu kommt Energie: Strom jetzt und im Tagesverlauf. Die Wetterdaten gelten für Deutschland.
 
 - [Installieren](#installieren): [Home Assistant](#home-assistant), [Proxmox](#proxmox), [Docker](#docker), [Debian](#debian)
 - [Einrichten](#einrichten)
+- [Energie](#energie)
 - [Handys](#handys)
 - [Wandtablet](#wandtablet)
 - [Updates](#updates)
@@ -76,6 +77,20 @@ curl -fsSL https://raw.githubusercontent.com/Maddog3010/strom-waerme-server/main
 4. Auf **Heute** steht unter **Erste Schritte**, was noch fehlt.
 
 Der Server liest in Home Assistant nur. Die einzige Ausnahme sind Meldungen an die Handys, die du auswählst.
+
+## Energie
+
+1. Tippe in der Leiste auf **Energie**.
+2. Wähle deinen Stromzähler. Er ist Pflicht, alles Weitere ist freiwillig.
+   - **Fronius mit Smart Meter:** Tippe auf „Im Heimnetz suchen“. Findet der Server nichts, gib die Adresse aus deinem Router ein.
+   - **Anderer Zähler:** Nimm ihn aus Home Assistant, zum Beispiel einen Tibber Pulse.
+3. Wähle Solaranlage, Speicher und einen Zähler als Reserve, oder überspringe sie.
+
+Bei einem Fronius GEN24 ist die Schnittstelle ab Werk aus. Öffne die Weboberfläche des Wechselrichters und schalte dort unter „Kommunikation“ die **Solar API** ein.
+
+Fragt die Seite, ob du gerade Strom kaufst oder einspeist, dann antworte einmal. Danach stimmt die Richtung.
+
+Gezählt wird ab dem Einrichten. Frühere Werte, Preise und einzelne Verbraucher folgen mit den nächsten Versionen.
 
 ## Handys
 

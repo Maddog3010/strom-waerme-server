@@ -6,14 +6,16 @@ import { merkeVon, messung } from "./hilfe.js";
 import "./seiten.js";
 import "./verbindungen.js";
 import "./wetter.js";
+import "./energie.js";
 import { alarm } from "./melden.js";
 import "./tor.js";
 import type { Symbol } from "./symbole.js";
 
-const TITEL: Record<string, string> = { heute: "Heute", wetter: "Wetter", melden: "Meldungen", verbindungen: "Verbindungen", geraet: "Gerät", protokoll: "Protokoll", einstellen: "Einstellen", updates: "Update-Center", check: "Fehler-Check", tickets: "Tickets", benutzer: "Benutzer", sicherungen: "Sicherungen" };
-const NAV: [string, string, Symbol, string, string][] = [["heute", "Heute", "haus", "#6f97e8", ""], ["wetter", "Wetter", "wind", "#38bdf8", ""], ["protokoll", "Protokoll", "liste", "#94a3b8", "nurgross"], ["einstellen", "Einstellen", "zahn", "#2dd4bf", ""]];
+const TITEL: Record<string, string> = { heute: "Heute", energie: "Energie", wetter: "Wetter", melden: "Meldungen", verbindungen: "Verbindungen", geraet: "Gerät", protokoll: "Protokoll", einstellen: "Einstellen", updates: "Update-Center", check: "Fehler-Check", tickets: "Tickets", benutzer: "Benutzer", sicherungen: "Sicherungen" };
+const NAV: [string, string, Symbol, string, string][] = [["heute", "Heute", "haus", "#6f97e8", ""], ["energie", "Energie", "blitz", "#fbbf24", ""], ["wetter", "Wetter", "wind", "#38bdf8", ""], ["protokoll", "Protokoll", "liste", "#94a3b8", "nurgross"], ["einstellen", "Einstellen", "zahn", "#2dd4bf", ""]];
 // Unterseiten: Titel und wohin „Zurück“ führt
 const UNTER: Record<string, [string, string]> = { "verbindungen/ha": ["Home Assistant", "verbindungen"], "verbindungen/geraete": ["Geräte auswählen", "verbindungen"], "verbindungen/dienst": ["Dienst verbinden", "verbindungen"], "verbindungen/ort": ["Dein Ort", "verbindungen"],
+  "energie/plaetze": ["Quellen", "energie"], "energie/platz": ["Platz", "energie/plaetze"], "energie/alle": ["Gerät auswählen", "energie/plaetze"],
   "wetter/plaetze": ["Quellen", "wetter"], "wetter/warnungen": ["Eigene Warnungen", "wetter"], "wetter/platz": ["Platz", "wetter/plaetze"], "wetter/alle": ["Gerät auswählen", "wetter/plaetze"], "tickets/neu": ["Neues Ticket", "tickets"] };
 wendeAn();
 
@@ -49,10 +51,10 @@ class App extends LitElement {
     if (!s) return html`<div class="zimmer"></div><main class="tor"><p class="m" role="status">${this.weggebrochen ? "Der Server antwortet noch nicht. Die Seite versucht es weiter." : "Lädt …"}</p></main>`;
     if (!s.wer) return html`<div class="zimmer"></div><sw-tor art=${s.eingerichtet ? "anmelden" : "einrichten"} version=${s.version} auf=${s.laeuft_auf ?? ""}></sw-tor>`;
     let [seite, ...rest] = this.weg.split("/");
-    if (!TITEL[seite] || (s.wer.rolle === "tablet" && !["heute", "wetter", "einstellen"].includes(seite)) || (seite === "sicherungen" && s.wer.rolle !== "admin")) seite = "heute";
-    if (seite === "wetter" && rest.length && s.wer.rolle !== "admin") rest = [];
+    if (!TITEL[seite] || (s.wer.rolle === "tablet" && !["heute", "energie", "wetter", "einstellen"].includes(seite)) || (seite === "sicherungen" && s.wer.rolle !== "admin")) seite = "heute";
+    if (["wetter", "energie"].includes(seite) && rest.length && s.wer.rolle !== "admin") rest = [];
     const nav = NAV.some((n) => n[0] === seite) && seite !== "protokoll" ? seite : "einstellen", teil = decodeURIComponent(rest.join("/"));
-    const unter = !["heute", "wetter", "einstellen"].includes(seite) || !!rest.length, hier = UNTER[`${seite}/${rest[0]}`], wand = seite === "heute" && s.wer.rolle === "tablet", tag = unsafeStatic(wand ? "sw-wand" : "sw-" + seite);
+    const unter = !["heute", "energie", "wetter", "einstellen"].includes(seite) || !!rest.length, hier = UNTER[`${seite}/${rest[0]}`], wand = seite === "heute" && s.wer.rolle === "tablet", tag = unsafeStatic(wand ? "sw-wand" : "sw-" + seite);
     const ruf = s.wer.rolle === "tablet" ? s.alarm : null;
     const titel = hier?.[0] ?? (seite === "tickets" ? (rest[0] ? "Ticket" : "Meine Tickets") : TITEL[seite]);
     document.title = `${titel} · Strom & Wärme`;

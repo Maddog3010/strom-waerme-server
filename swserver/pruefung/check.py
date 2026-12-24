@@ -28,7 +28,7 @@ from ..module.melden import in_ruhe
 
 FORM = 1
 MAX_ZEICHEN = 40_000
-GRUPPEN = {"anzeige": "Anzeige und Bedienung", "geraete": "Geräte und Verbindungen", "wetter": "Wetter und Warnungen", "melden": "Meldungen", "server": "Server und Updates"}
+GRUPPEN = {"anzeige": "Anzeige und Bedienung", "geraete": "Geräte und Verbindungen", "wetter": "Wetter und Warnungen", "energie": "Energie", "melden": "Meldungen", "server": "Server und Updates"}
 
 
 @dataclass
@@ -249,6 +249,86 @@ async def _(k, m):
             Glied("Regen", "in der Nähe" if x and x["regen_in_der_naehe"] else "keiner im Umkreis von 120 km. Dann ist die Karte leer.", True)]
 
 
+# ---------------------------------------------------------------- Energie
+ZU_ENERGIE = {"titel": "Zu den Quellen", "ziel": "energie/plaetze"}
+
+
+def _energie(k) -> tuple[list[Glied], dict]:
+    x = k.module.zeige("energie")
+    z = next(p for p in x["plaetze"] if p["id"] == "zaehler")["inhalt"]
+    if not z:
+        return [Glied("Einrichtung", "Der Platz am Netzanschluss ist frei", False, "einstellung", "Das Modul braucht einen Zähler am Netzanschluss.", ZU_ENERGIE)], {}
+    l = k.energie.lies(time.time())
+    fr = k.verb.laufend.get("fronius")
+    r = [Glied("Einrichtung", "Ein Zähler ist gewählt")]
+    if fr:
+        s = fr.stand()
+        nacht = s["art"] == "gestoert" and l["nacht"] is not False
+        r.append(Glied("Fronius", ("schläft vermutlich, es ist dunkel" if nacht else s["text"]) if s["art"] == "gestoert" else "antwortet" if s["art"] == "ok" else "wird gefragt", None if s["art"] == "verbindet" or nacht else s["art"] == "ok", "geraet",
+                       f"{s['text']} Prüfe, ob das Gerät im Netz ist und noch dieselbe Adresse hat.", {"titel": "Verbindung ansehen", "ziel": "verbindungen"}))
+    return r, l
+
+
+@punkt("energie.leer", "Energie zeigt keine Werte", "Zähler, Fronius, Rechenwerk")
+async def _(k, m):
+    r, l = _energie(k)
+    if not l:
+        return r
+    return [*r, Glied("Netz", "von der Reserve" if l["reserve"] else "kommt an" if l["netz"] is not None else "kein Wert", l["netz"] is not None, "geraet", "Der Zähler liefert nichts. Nachts schläft mancher Wechselrichter samt Zähler. Dann hilft ein zweiter Zähler als Reserve.", ZU_ENERGIE),
+            Glied("Solaranlage", "keine gewählt" if not l["hat_solar"] else "kommt an" if l["solar"] is not None else "kein Wert", l["solar"] is not None, "geraet", "Die Solaranlage liefert am Tag keinen Wert.", ZU_ENERGIE),
+            Glied("Speicher", "keiner gewählt" if not l["speicher"] else "kommt an" if l["speicher_da"] else "kein Wert", l["speicher_da"], "geraet", "Der Speicher liefert nichts. Meist fehlt Home Assistant oder ein Sensor.", ZU_ENERGIE),
+            Glied("Rechenwerk", f"zuletzt vor {dauer(time.time() - k.energie.letzter)}" if k.energie.letzter else "hat noch nichts gezählt", "Energie" not in k.dienste_fehler)]
+
+
+@punkt("energie.haus", "Der Hausverbrauch stimmt nicht", "Summe, Vorzeichen, Speicher")
+async def _(k, m):
+    r, l = _energie(k)
+    if not l or l["netz"] is None or l["solar"] is None:
+        return [*r, *([Glied("Werte", "sind gerade nicht vollständig", None)] if l else [])]
+    roh = l["netz"] + l["solar"] + l["aus"] - l["ein"]
+    f = k.energie.fragen()
+    return [*r, Glied("Richtung", f"bei {anzahl(len(f), 'Gerät', 'Geräten')} noch unklar" if f else "ist bei allen klar", not f, "einstellung", "Der Server weiß noch nicht, ob ein positiver Wert Bezug oder Einspeisung heißt. Beantworte die Frage auf der Seite Energie.", {"titel": "Zu Energie", "ziel": "energie"}),
+            Glied("Summe", f"Netz {l['netz']:.0f} + Sonne {l['solar']:.0f} + Speicher {l['aus'] - l['ein']:.0f} = {roh:.0f} W", roh > -150, "einstellung", "Der Verbrauch wäre negativ. Meist ist ein Vorzeichen vertauscht, oder eine zweite Solaranlage fehlt.", ZU_ENERGIE)]
+
+
+@punkt("energie.zaehler", "Bezug oder Einspeisung weicht ab", "Vergleich mit dem Zählerstand")
+async def _(k, m):
+    r, l = _energie(k)
+    if not l:
+        return r
+    s = k.sp.wert("energie.vergleich")
+    if not s or time.time() - s["zeit"] < 6 * 3600 or not l["stand"].get("bezug"):
+        return [*r, Glied("Vergleich", "Dafür braucht der Zähler einen Zählerstand und der Server ein paar Stunden.", None)]
+    t = k.energie.summe(s["zeit"], time.time())
+    zeilen = []
+    for a, b, wort in (("bezug", "bezug", "Bezug"), ("einspeisung", "ein", "Einspeisung")):
+        if a in s and a in l["stand"]:
+            soll, ist = l["stand"][a] - s[a], t[b]
+            zeilen.append(Glied(wort, f"Zähler {soll:.1f} kWh, gezählt {ist:.1f} kWh".replace(".", ","), abs(soll - ist) < max(.5, .1 * soll), "geraet", "Zähler und Server gehen auseinander. Meist war der Server zeitweise aus, oder der Sensor meldet sich zu selten."))
+    return [*r, *zeilen]
+
+
+@punkt("energie.nacht", "Nachts fehlen Werte", "Schlaf des Wechselrichters, Reserve")
+async def _(k, m):
+    r, l = _energie(k)
+    if not l:
+        return r
+    b = k.module.belegt("energie")
+    direkt = (b.get("zaehler") or {}).get("dienst") == "fronius"
+    return [*r, Glied("Reserve", "ein zweiter Zähler springt ein" if b.get("reserve") else "keine gewählt" if direkt else "nicht nötig", bool(b.get("reserve")) or not direkt, "einstellung",
+                      "Ältere Fronius-Geräte schalten nachts ab, und mit ihnen der Zähler. Wähle einen zweiten Zähler als Reserve, oder ändere am Wechselrichter die Einstellung für die Nacht.", ZU_ENERGIE),
+            Glied("Danach", "Fehlende Stunden holt der Server morgens aus dem Zählerstand nach, wenn kein Speicher mitspielt", True)]
+
+
+@punkt("energie.luecke", "Ein Tag ist unvollständig", "Lücken, Neustarts")
+async def _(k, m):
+    r, l = _energie(k)
+    if not l:
+        return r
+    t = k.energie.tag()
+    return [*r, Glied("Heute", f"{t['deckung'] * 100:.0f} % der Zeit gezählt", t["deckung"] > .97, "geraet", "Heute fehlt ein Stück. Der Server war aus, oder eine Quelle hat nicht geantwortet."), Glied("Nachgeholt", "ja, aus dem Zählerstand" if t["nachgeholt"] else "nichts", True), _laeuft(k)]
+
+
 # ---------------------------------------------------------------- Meldungen. Namen von Handys stehen hier nie.
 ZU_MELDEN = {"titel": "Zu den Meldungen", "ziel": "melden"}
 
@@ -461,6 +541,8 @@ def _privates(k) -> list[tuple[str, str]]:
     r = [(o.get(n, ""), "<Ort>") for n in ("name", "kreis", "plz")] + [(s["name"], "<Station>") for d in [k.verb.laufend.get("dwd")] if d for s in (d.mess_ort, d.vorher_ort) if s]
     if ha:
         r.append((urlsplit(ha.url).hostname or "", "<Adresse>"))
+    if fr := k.verb.laufend.get("fronius"):
+        r += [(urlsplit(fr.url).hostname or "", "<Adresse>"), (fr.geraet, "<Gerät>")]
     for g in k.verb.gewaehlt():
         r += [(g["name"], "<Gerät>"), (g["raum"], "<Raum>")]
     r += [(e["name"], "<Handy>") for e in k.meldestelle.empfaenger()]

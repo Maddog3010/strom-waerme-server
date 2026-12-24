@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.1.5
+
+- Neu: Energie. Was gerade fließt, was der Tag gebracht hat und woher der Strom kam. Zum Blättern durch die Tage.
+- Neu: Fronius direkt. Der Server findet den Wechselrichter im Heimnetz und liest ihn ohne Umweg. Er schaltet dort nichts.
+- Neu: Stromzähler, Solaranlage und Speicher auch aus Home Assistant. Schweigt der Zähler, springt die Reserve ein.
+- Neu: Der Hausverbrauch zählt auch nachts richtig, und Netzstrom im Speicher gilt nicht als Sonne.
+- Neu: Nach einer Pause holt der Server fehlende Werte aus den Zählerständen nach. Lücken stehen offen da.
+- Neu: Fünf Punkte für Energie im Fehler-Check.
+
 ## 0.1.4
 
 - Neu: Strom & Wärme als App in Home Assistant. Für alle ohne eigenen Server. Die Verbindung zu Home Assistant ist dort ein Tipp, ohne Zugriffsschlüssel.

@@ -172,13 +172,13 @@ async def test_smart_meter_wird_richtig_zugeordnet(mit_ha):
     i = (await mit_ha.ruf("ha/geraete", {"dazu": ["sm"], "weg": []}, "PUT"))["ids"]["sm"]
     await bis(lambda: mit_ha.k.verb.zeige(mit_ha.k.verb.geraet(i))["haupt"])
     d = (await mit_ha.ruf(f"geraete/{i}"))["geraet"]
-    assert [(r["id"], r["e"], r["wert"]) for r in d["rollen"]] == [("leistung", "r-sensor.sm_w", "419 W"), ("bezug", "r-sensor.sm_bezug", "12.547 kWh"), ("einspeisung", "r-sensor.sm_einsp", "31.330 kWh")]
+    assert [(r["id"], r["e"], r["wert"]) for r in d["rollen"]] == [("leistung", "r-sensor.sm_w", "419 W"), ("leistung_ein", "", ""), ("bezug", "r-sensor.sm_bezug", "12.547 kWh"), ("einspeisung", "r-sensor.sm_einsp", "31.330 kWh")]
     assert {x["name"]: x["hinweis"] for x in d["entitaeten"] if x["hinweis"]} == {"Hausverbrauch Tag": "Die Einheit Watt passt nicht zu einem Tageswert", "Hausverbrauch Tag Froni": "Ein Verbrauch kann nicht negativ sein"}
     assert d["frage"] and "sensor.sm_l1" not in [x["id"] for x in d["entitaeten"]]
     d = (await mit_ha.ruf(f"geraete/{i}", {"richtung": -1}, "PUT"))["geraet"]
     assert d["haupt"] == "419 W Einspeisung" and not d["frage"]
     await mit_ha.h.setze("sensor.sm_w", "-1230")
-    await bis(lambda: mit_ha.k.verb.zeige(mit_ha.k.verb.geraet(i))["haupt"] == "1.230 W Bezug")
+    await bis(lambda: mit_ha.k.verb.zeige(mit_ha.k.verb.geraet(i))["haupt"] == "1,2 kW Bezug")
     await mit_ha.h.setze("sensor.sm_w", "unavailable")
     await bis(lambda: "Leistung jetzt" in mit_ha.k.verb.zeige(mit_ha.k.verb.geraet(i))["ohne"])
     await mit_ha.ruf(f"geraete/{i}", {"zuordnung": {"bezug": "r-sensor.fremd"}}, "PUT", status=400)

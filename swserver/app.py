@@ -24,6 +24,7 @@ from .kern.speicher import Protokoll, Speicher
 from .kern.updates import Updates
 from .module import gefahren as gf
 from .module import wetter
+from .module.energie import SCHRITT, Energie
 from .module.melden import Meldestelle
 from .module.plaetze import MODULE, Module
 from .pruefung import check
@@ -66,6 +67,7 @@ class Kern:
             self.e.setze({"kanal": os.environ["SW_KANAL"]})             # in Home Assistant entscheidet die gewählte App
         self.verb, self.module = Verwaltung(self), Module(self)
         self.waechter, self.meldestelle = wetter.Waechter(self), Meldestelle(self)
+        self.energie = Energie(self)
         self._werte_uhr: asyncio.TimerHandle | None = None
 
     def melde(self, was: str) -> None:
@@ -450,11 +452,20 @@ async def verbinden(req):
     k, d, art, wer = req.app[K], await daten(req), req.match_info["art"], req["wer"]["name"]
     if art == "ha" and d.get("direkt") is True:
         await k.verb.verbinde_direkt(wer)
+    elif art == "fronius":
+        return gut(zaehler=await k.verb.verbinde_fronius(text(d, "adresse"), wer))
     elif art == "ha":
         await k.verb.verbinde_ha(text(d, "adresse"), text(d, "schluessel"), wer)
     else:
         await k.verb.verbinde_dienst(art, text(d, "ort"), wer)
     return gut()
+
+
+@r.post("/api/fronius/suche")
+@admin
+async def fronius_suche(req):
+    await daten(req)
+    return gut(gefunden=await req.app[K].verb.suche_fronius(urlsplit("//" + req.host).hostname or ""))
 
 
 @r.delete("/api/verbindungen/{art}")
@@ -527,7 +538,18 @@ def modul_von(req) -> str:
 @darf()
 async def modul(req):
     k, m = req.app[K], modul_von(req)
+    if m == "energie":
+        return gut(**k.module.zeige(m), lage=k.energie.lage())
     return gut(**k.module.zeige(m), lage={**wetter.lage(k), "melden": k.meldestelle.kurz()})
+
+
+@r.get("/api/energie/tag")
+@darf()
+async def energie_tag(req):
+    try:
+        return gut(**req.app[K].energie.tag(req.query.get("tag") or None))
+    except (ValueError, OverflowError) as err:
+        raise web.HTTPBadRequest from err
 
 
 @r.get("/api/wetter/radar")
@@ -793,6 +815,20 @@ async def takt(k: Kern) -> None:
         await asyncio.sleep(max(1, 60 - dt.datetime.now().second))
 
 
+async def zaehlwerk(k: Kern) -> None:
+    """Zählt den Strom. Ein Fehler steht im Fehler-Check und hält ihn nicht an."""
+    while True:
+        await asyncio.sleep(SCHRITT)
+        try:
+            k.energie.schritt()
+            if "Energie" in k.dienste_fehler:
+                k.dienste_fehler.remove("Energie")
+        except Exception:
+            LOG.exception("Energie: Schritt fehlgeschlagen")
+            if "Energie" not in k.dienste_fehler:
+                k.dienste_fehler.append("Energie")
+
+
 async def wache(k: Kern) -> None:
     """Der Wächter über das Wetter. Ein Fehler steht im Fehler-Check und hält ihn nicht an."""
     while True:
@@ -831,7 +867,7 @@ def baue(kern: Kern, mit_takt: bool = True) -> web.Application:
     async def leben(_):
         kern.http = aiohttp.ClientSession(headers={"User-Agent": f"strom-waerme-server/{kern.version}"})
         kern.verb.los()
-        dauer = [asyncio.create_task(x(kern)) for x in (takt, wache)] if mit_takt else []
+        dauer = [asyncio.create_task(x(kern)) for x in (takt, wache, zaehlwerk)] if mit_takt else []
         yield
         for ws in list(kern.hoerer):
             await ws.close(code=1001)
@@ -839,6 +875,7 @@ def baue(kern: Kern, mit_takt: bool = True) -> web.Application:
         for x in [*laeufer, *dauer]:
             x.cancel()
         await asyncio.gather(*laeufer, *dauer, return_exceptions=True)
+        kern.energie.sichere()
         await kern.http.close()
         kern.sp.close()
 
