@@ -13,6 +13,8 @@ const SEITEN: Treffer[] = [
   { t: "Markise", u: "Fahren und schützen", w: "ausfahren einfahren sonnenschutz beschattung terrasse schatten", b: "markise", ziel: "markise" },
   { t: "Beschattung", u: "Rollläden und Markise", w: "rollladen rolladen jalousie hoch runter schatten fenster", b: "rollo", ziel: "beschattung" },
   { t: "Fassade und Sonnenbahn", u: "Beschattung", w: "sonne süden westen osten haus 3d wann scheint", b: "sonne", ziel: "beschattung/fassade" },
+  { t: "Tagesplan der Rollläden", u: "Beschattung", w: "heute noch wann öffnet schließt", b: "uhr", ziel: "beschattung/tagesplan" },
+  { t: "Morgens und abends", u: "Beschattung", w: "zeiten uhrzeit dämmerung hell dunkel feiertag wochenende ausnahme automatisch", b: "uhr", ziel: "beschattung/zeiten", wer: "admin" },
   { t: "Schutz bei Sturm", u: "Beschattung", w: "automatik wind rollladen regeln", b: "wind", ziel: "beschattung/automatik" },
   { t: "Rollläden auswählen", u: "Beschattung", w: "hinzufügen neu entfernen antrieb", b: "zahn", ziel: "beschattung/wahl", wer: "admin" },
   { t: "Fahrprobe der Rollläden", u: "Beschattung", w: "richtung falsch herum", b: "rollo", ziel: "beschattung/probe", wer: "admin" },

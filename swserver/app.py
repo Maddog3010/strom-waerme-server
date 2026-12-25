@@ -663,6 +663,22 @@ async def beschattung_haus(req):
     return gut()
 
 
+@r.put("/api/beschattung/zeiten")
+@admin
+async def beschattung_zeiten(req):
+    k = req.app[K]
+    k.rollos.zeiten.setze(await daten(req), req["wer"]["name"])
+    k.melde("rollo")
+    return gut()
+
+
+@r.post("/api/beschattung/weiter")
+@darf()
+async def beschattung_weiter(req):
+    req.app[K].rollos.weiter(None, req["wer"]["name"])
+    return gut()
+
+
 @r.post("/api/beschattung/antwort")
 @admin
 async def beschattung_antwort(req):
@@ -709,6 +725,9 @@ async def rollo_probe(req):
 @darf()
 async def rollo_fahren(req):
     k, d, i = req.app[K], await daten(req), nummer(req)
+    if d.get("ziel") == "weiter":
+        k.rollos.weiter(i, req["wer"]["name"])
+        return gut()
     if d.get("ziel") == "halt":
         await k.rollos.halt(i, req["wer"]["name"])
         return gut()

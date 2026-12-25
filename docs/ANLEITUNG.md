@@ -148,7 +148,11 @@ Der Server zählt wie am Fenster: 0 % ist offen, 100 % ist zu. Home Assistant z�
 
 **Fassade:** Das gelbe Band zeigt, wann die Sonne auf die gewählte Seite scheint. Steht dein Haus schräg oder ist ein Baum im Weg, stellst du das daneben ein. Das Haus ist ein Muster, die Sonnenbahn gilt für deinen Ort.
 
-**Automatik:** Von selbst fährt der Server Rollläden nur bei Sturm, und nur, wenn „Bei Sturm nie halb“ an ist. Er fährt dann ganz auf oder ganz zu, was näher liegt. Bei offenem Fenster fährt er immer auf. Unter 4 °C nach Regen oder Schnee bewegt er nichts von selbst.
+**Morgens und abends:** Schalte zuerst die Zeiten in Home Assistant oder in der Integration ab. Öffne dann **Automatik**, **Morgens und abends**, stell die Grenzen ein und schalte es an. An Wochenenden und Feiertagen gilt die zweite Zeit. Ausnahmen stellst du beim einzelnen Rollladen ein. Der **Tagesplan** zeigt, was war und was noch kommt.
+
+Fährst du selbst, lässt der Server diesen Rollladen bis 5 Uhr am nächsten Morgen in Ruhe, auch abends. **Wieder nach Plan fahren** gibt ihn früher zurück. Eine Tür ohne Kontakt schließt er abends nicht.
+
+**Automatik bei Sturm:** Sie wirkt nur, wenn „Bei Sturm nie halb“ an ist. Er fährt dann ganz auf oder ganz zu, was näher liegt. Bei offenem Fenster fährt er immer auf. Unter 4 °C nach Regen oder Schnee bewegt er nichts von selbst.
 
 Offene Türen und Fenster mit Kontakt lässt „Alle runter“ aus, Türen ohne Kontakt auch. Einzeln kannst du sie trotzdem fahren.
 

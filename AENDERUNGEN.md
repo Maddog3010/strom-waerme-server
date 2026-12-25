@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.1.14
+
+- Neu: Morgens und abends. Der Server öffnet deine Rollläden, wenn es hell wird, und schließt sie, wenn es dunkel wird, oder zu festen Uhrzeiten. Du setzt Grenzen, für Wochenende und Feiertage eigene. Du schaltest es selbst ein.
+- Neu: Ausnahmen je Rollladen. Das Schlafzimmer öffnet zum Beispiel nie von selbst, das Kinderzimmer schließt früher.
+- Neu: Tagesplan. Er zeigt für jeden Rollladen, was heute war und was noch kommt.
+- Neu: Fährst du selbst, lässt der Server diesen Rollladen bis zum nächsten Morgen in Ruhe. Mit einem Tipp gibst du ihn früher zurück.
+- Neu: Steht abends die Tür offen, wartet er und schließt, wenn sie zwei Minuten zu ist. Bei Frost und Nässe wartet er ebenso.
+- Neu: Rollläden auf der Startseite am Wandtablet, mit Hoch, Stopp und Runter für alle.
+- Neu: Der Punkt „Morgens oder abends fährt er nicht“ im Fehler-Check.
+
 ## 0.1.13
 
 - Neu: Beschattung. Rollläden und Markise stehen jetzt auf einer Seite. Du wählst deine Rollläden aus Home Assistant alle auf einmal aus und fährst sie einzeln oder gemeinsam, auch vom Wandtablet.

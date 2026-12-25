@@ -5,6 +5,7 @@ import { zuHa } from "./verbindungen.js";
 import { STUFE, hausBild, meldungen } from "./wetter.js";
 import { siebenTage, uhr, zweiStunden } from "./diagramm.js";
 import { markisenWand } from "./markise.js";
+import { rolloWand } from "./beschattung.js";
 import { wandEnergie } from "./verbrauch.js";
 import type { Symbol } from "./symbole.js";
 const GRUEN = "#34d399", BLAU = "#60a5fa", ROT = "#f87171", GRAU = "#94a3b8", LILA = "#c084fc", TUERKIS = "#2dd4bf", GELB = "#fbbf24";
@@ -124,20 +125,20 @@ class Wand extends Seite {
   static properties = { ...Seite.properties, jetzt: { state: true } };
   declare jetzt: Date;
   private uhr = 0;
-  hoert = ["werte", "verbindungen", "melden", "markise"];
+  hoert = ["werte", "verbindungen", "melden", "markise", "rollo"];
   constructor() { super(); this.jetzt = new Date(); }
   connectedCallback() { super.connectedCallback(); this.uhr = window.setInterval(() => { const n = new Date(); if (n.getMinutes() !== this.jetzt.getMinutes()) { this.jetzt = n; if (n.getMinutes() % 5 === 0) this.lade(); } }, 1000); }
   disconnectedCallback() { super.disconnectedCallback(); clearInterval(this.uhr); }
-  async hole() { return { ...(await ruf("module/wetter")), e: await ruf("module/energie"), m: await ruf("module/markise") }; }
+  async hole() { return { ...(await ruf("module/wetter")), e: await ruf("module/energie"), m: await ruf("module/markise"), ro: (await ruf("beschattung")).lage }; }
   inhalt() {
     const l = this.d.lage, t = this.jetzt;
     if (!l.bereit) return html`<section class="k schmal"><h3>Noch nichts eingerichtet</h3><p class="m">Ein Admin muss zuerst das Wetter einrichten.</p></section>`;
     const w = l.werte, g = l.melden.stumm, warn = meldungen(l, true, 2);
     const feld = (i: Symbol, f: string, titel: string, wert: string) => html`<div class="r">${glas(i, f, 40)}<div><span class="mm">${titel}</span><b>${wert}</b></div></div>`;
-    return html`<div class="wand ${l.gefahren.length + l.meldungen.length > (this.d.m.bereit ? 0 : 1) && this.d.e.bereit ? "voll" : ""}"><section class="k held">${hausBild(l, this.d.e.lage?.hat_solar ?? true)}<div class="heldtext"><div class="r uhrzeile"><div><p class="gross">${t.toLocaleTimeString("de", { hour: "2-digit", minute: "2-digit" })}</p><p class="m">${t.toLocaleDateString("de", { weekday: "long", day: "numeric", month: "long" })}</p></div>
+    return html`<div class="wand ${l.gefahren.length + l.meldungen.length > (this.d.m.bereit || this.d.ro.liste.length ? 0 : 1) && this.d.e.bereit ? "voll" : ""} ${this.d.ro.liste.some((r: any) => r.probe) && this.d.e.bereit ? (this.d.m.bereit ? "sehrvoll" : "voll") : ""}"><section class="k held">${hausBild(l, this.d.e.lage?.hat_solar ?? true)}<div class="heldtext"><div class="r uhrzeile"><div><p class="gross">${t.toLocaleTimeString("de", { hour: "2-digit", minute: "2-digit" })}</p><p class="m">${t.toLocaleDateString("de", { weekday: "long", day: "numeric", month: "long" })}</p></div>
           <div><p class="gross">${w.temp ? `${z(w.temp.wert, 1)} °C` : "–"}</p><p class="m">${l.text}</p></div></div>${l.satz ? html`<p class="satz">${l.satz}</p>` : nothing}</div></section>
       <div class="stapel rechts">${warn === nothing ? html`<section class="k"><div class="r">${glas("ok", GRUEN, 46)}<div class="w1"><b>Keine Warnung</b><span class="mm">geprüft ${wann(Math.min(...l.quellen.map((q: any) => q.zeit)))}</span></div></div></section>` : warn}
-        ${markisenWand(this, this.d.m)}${wandEnergie(this.d.e)}
+        ${rolloWand(this, this.d.ro)}${markisenWand(this, this.d.m)}${wandEnergie(this.d.e)}
         <section class="k werte ${this.d.e.bereit ? "schmaler" : ""}">${w.boeen ? feld("wind", BLAU, "Böen", `${z(w.boeen.wert)} km/h`) : nothing}${w.feuchte ? feld("tropfen", TUERKIS, "Luftfeuchte", `${z(w.feuchte.wert)} %`) : nothing}${w.regenrate ? feld("regen", BLAU, "Regen", `${z(w.regenrate.wert, 1)} mm/h`) : nothing}${w.druck ? feld("gauge" as Symbol, LILA, "Luftdruck", `${z(w.druck.wert)} hPa`) : nothing}</section>
         <button class="b" aria-pressed=${!!g} ?disabled=${this.tut} @click=${() => this.tue(async () => { await ruf("melden/stumm", { an: !g }); await this.lade(); }, g ? "Meldungen sind wieder an" : "Heute stumm. Unwetter kommen trotzdem.")}>${linie("ton")}${g ? "Heute stumm, wieder anschalten" : "Heute stumm"}</button></div>
       <div class="unten2">${siebenTage(l.tage.slice(0, 5))}${zweiStunden(l.regen)}</div></div>`;

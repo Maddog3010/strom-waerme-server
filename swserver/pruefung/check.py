@@ -547,6 +547,38 @@ async def _(k, m):
             Glied("Schutz bei Sturm", f"ist an, ab {h['ab']} km/h" if h["sturm"] else "ist aus", True if h["sturm"] else None)]
 
 
+@punkt("rollo.zeit", "Morgens oder abends fährt er nicht", "Zeiten, Ausnahmen, Hand, Tür, andere Regeln")
+async def _(k, m):
+    if not (l := k.rollos.alle()):
+        return [Glied("Einrichtung", "Es ist noch kein Rollladen ausgewählt", False, "einstellung", "Wähle zuerst deine Rollläden aus.", ZU_SCHATTEN)]
+    z, jetzt, zu = k.rollos.zeiten.lies(), time.time(), {"titel": "Zu den Zeiten", "ziel": "beschattung/zeiten"}
+    r = [Glied("Zeiten", "sind an" if z["an"] else "sind aus", z["an"], "einstellung", "Der Server fährt morgens und abends erst, wenn du es einschaltest.", zu)]
+    if not z["an"]:
+        return r
+    r += _ha(k)
+    if "uhr" not in (z["morgens_art"], z["abends_art"]) or not k.verb.ort:
+        r.append(Glied("Ort", "ist bekannt" if k.verb.ort else "fehlt, er nimmt nur die Uhrzeiten", bool(k.verb.ort), "einstellung", "Ohne deinen Ort weiß der Server nicht, wann es hell wird.", {"titel": "Zum Ort", "ziel": "verbindungen/ort"}))
+    for n, x in enumerate(l, 1):
+        t = f"Rollladen {n}: " if len(l) > 1 else ""
+        if not x["auf"]:
+            r.append(Glied(t + "Fahrprobe", "fehlt noch", False, "einstellung", "Ohne Fahrprobe fährt der Server nichts.", {"titel": "Zur Fahrprobe", "ziel": "beschattung/probe"}))
+            continue
+        if x["tuer"] and not x["kontakt"]:
+            r.append(Glied(t + "Tür", "hat keinen Kontakt, deshalb schließt er sie abends nicht", False, "einstellung", "Wähle einen Kontakt aus. Ohne ihn könnte er dich aussperren.", {"titel": "Zum Rollladen", "ziel": f"beschattung/r/{x['id']}"}))
+        if k.rollos.hand_bis(x["id"], jetzt):
+            r.append(Glied(t + "Von Hand", "Jemand hat selbst gefahren. Bis morgen früh lässt der Server ihn in Ruhe", None))
+        if g := k.rollos.zeiten.wartet(x["id"], jetzt):
+            r.append(Glied(t + "Wartet", g, None))
+        nie = [w for a, w in (("morgens", "Montag bis Freitag"), ("morgens_frei", "am Wochenende"), ("abends", "abends")) if x[a] == "nie"]
+        if nie:
+            r.append(Glied(t + "Ausnahme", f"fährt nie: {', '.join(nie)}", None))
+        f = _fahrten(k, f"r{x['id']}")
+        gegen = sum(b["wer"] == "Hand" and a["wer"] == "Server" and b["zeit"] - a["zeit"] < 900 and a["ziel"] != b["ziel"] for a, b in zip(f, f[1:]))
+        if gegen > 1:
+            r.append(Glied(t + "Andere Regeln", f"{gegen}-mal fuhr er kurz danach wieder zurück", False, "einstellung", "Etwas anderes fährt ihn auch, zum Beispiel eine Automation oder die Integration in Home Assistant. Schalte die Regel dort ab.", ZU_SCHATTEN))
+    return r
+
+
 # ---------------------------------------------------------------- Meldungen. Namen von Handys stehen hier nie.
 ZU_MELDEN = {"titel": "Zu den Meldungen", "ziel": "melden"}
 

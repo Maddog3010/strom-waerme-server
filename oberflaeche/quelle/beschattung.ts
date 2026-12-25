@@ -12,6 +12,8 @@ const lang = (s: number) => SEITEN.find((x) => x[0] === s)?.[2] ?? "Ohne Seite";
 const pos = (r: any): number | null => r.stand.pos ?? (r.stand.zu == null ? null : r.stand.zu ? 100 : 0);
 const wo = (r: any) => { const p = pos(r); return !r.stand.da ? "–" : p == null ? "unbekannt" : p <= 2 ? "offen" : p >= 98 ? "zu" : `${p} % zu`; };
 const spanne = (l: number[][]) => l.map(([a, b]) => `${uhr(a)} bis ${uhr(b)}`).join(" und ");
+/** Uhrzeiten im Viertelstundentakt. Eine eigene Zeit dazwischen bleibt erhalten. */
+const viertel = (von: number, bis: number, dazu = "") => { const l = Array.from({ length: (bis - von) * 4 }, (_, i) => `${String(von + Math.floor(i / 4)).padStart(2, "0")}:${String(i % 4 * 15).padStart(2, "0")}`); return dazu && dazu !== "nie" && !l.includes(dazu) ? [...l, dazu].sort() : l; };
 const jetztS = () => Date.now() / 1000;
 const sonneText = (l: number[][]) => { const j = jetztS(), d = l.find(([a, b]) => a <= j && j < b), n = l.find(([a]) => a > j); return d ? `Sonne bis ${uhr(d[1])}` : n ? `Sonne ab ${uhr(n[0])}` : l.length ? "Sonne ist weg" : "heute keine Sonne"; };
 
@@ -99,7 +101,7 @@ async function fahr(s: Seite, r: any, ziel: number | "halt") {
   await s.tue(async () => { await ruf(`beschattung/${r.id}/fahren`, { ziel, trotz: !!f }); await s.lade(); });
 }
 const alleKnoepfe = (s: Seite, l: any) => html`<div class="fahr"><button class="b" ?disabled=${s.tut} @click=${() => alle(s, l, "hoch")}>${linie("rein")}Alle hoch</button><button class="b" ?disabled=${s.tut} @click=${() => alle(s, l, "halt")}>${linie("stop")}Stopp</button><button class="b" ?disabled=${s.tut} @click=${() => alle(s, l, "runter")}>${linie("raus")}Alle runter</button></div>`;
-function zustand(r: any): [string, string, string] {
+function zustand(l: any, r: any): [string, string, string] {
   const f = r.verlauf[0], s = r.stand;
   if (r.fehlt) return ["gibt es in Home Assistant nicht mehr", "Fehlt", ROT];
   if (!s.da) return ["Home Assistant erreicht ihn nicht", "Keine Verbindung", ROT];
@@ -107,14 +109,31 @@ function zustand(r: any): [string, string, string] {
   if (s.faehrt) return [`fährt ${s.faehrt}`, "In Fahrt", BLAU];
   const wer = !f ? "noch nicht gefahren" : f.wer === "Server" ? `${f.grund || "vom Server"}, ${wann(f.zeit)}` : `${f.wer === "Hand" ? "am Schalter" : `von ${f.wer}`}, ${wann(f.zeit)}`;
   if (f?.stand === "fehlt") return [f.text || "bitte nachsehen", "Nicht angekommen", ORANGE];
+  if (r.wartet) return [r.wartet, "Wartet", ORANGE];
   if (r.offen) return [wer, r.tuer ? "Tür ist offen" : "Fenster ist offen", ORANGE];
   if (r.gesperrt) return [r.gesperrt, "Zu windig", ORANGE];
+  if (l.zeiten.an && r.hand) return [`${wer}. Der Server wartet bis morgen früh`, "Von Hand", BLAU];
+  if (l.zeiten.an && r.plan.length) return [naechster(l, r), f?.wer === "Server" && f.art === "sturm" ? "Schutz" : "Automatik", GRUEN];
   return [wer, f?.wer === "Server" ? "Schutz" : f && f.stand === "gestoppt" ? "Angehalten" : "Bereit", GRUEN];
+}
+/** Was heute und morgen früh noch ansteht, gleiche Zeiten zusammengefasst. */
+function heuteNoch(l: any) {
+  const m = new Map<string, { zeit: number; art: string; namen: string[] }>(), alle = l.liste.filter((r: any) => r.probe).length;
+  for (const r of l.liste) for (const p of r.plan) { const k = p.zeit + p.art; m.has(k) ? m.get(k)!.namen.push(r.name) : m.set(k, { zeit: p.zeit, art: p.art, namen: [r.name] }); }
+  const s = [...m.values()].sort((a, b) => a.zeit - b.zeit), heute = s.filter((x) => x.zeit < l.bis), morgen = s.filter((x) => x.zeit >= l.bis && x.art === "morgens");
+  return { heute, morgen, liste: heute.length ? [...heute, ...morgen.slice(0, 1)] : morgen, wer: (n: string[]) => n.length === alle && alle > 1 ? "Alle" : n.length > 2 ? `${n.length} Rollläden` : n.join(" und "), viele: (n: string[]) => n.length > 1 };
+}
+const wannUhr = (l: any, t: number) => `${t >= l.bis ? "morgen " : ""}${uhr(t)}`;
+function naechster(l: any, r: any) { const p = r.plan[0]; return p ? `${p.ziel ? "schließt" : "öffnet"} ${p.zeit >= l.bis ? "morgen um" : "um"} ${uhr(p.zeit)}` : ""; }
+export function rolloWand(s: Seite, l: any) {
+  const p = l?.liste?.filter((r: any) => r.probe) ?? []; if (!p.length) return nothing;
+  const zu = p.filter((r: any) => (pos(r) ?? 0) > 2).length, n = heuteNoch(l).liste[0], k = (t: string, b: Symbol, w: string) => html`<button class="b rund gross" aria-label="Alle Rollläden: ${t}" title=${t} ?disabled=${s.tut} @click=${() => alle(s, l, w)}>${linie(b, 24)}</button>`;
+  return html`<section class="k wandmarkise rolloswand"><a class="blank r w1" href="/beschattung" @click=${weg("beschattung")}>${glas("rollo", "", 46)}<div class="w1"><b>${!zu ? "Alle offen" : zu === p.length ? "Alle unten" : `${zu} von ${p.length} unten`}</b><span class="mm">${l.sturm || (n ? `${n.art === "abends" ? "schließen" : "öffnen"} ${wannUhr(l, n.zeit)}` : "Rollläden")}</span></div></a><div class="r">${k("hoch", "rein", "hoch")}${k("Stopp", "stop", "halt")}${k("runter", "raus", "runter")}</div></section>`;
 }
 export function rolloKarte(l: any) {
   const p = l?.liste?.filter((r: any) => r.probe) ?? []; if (!p.length) return nothing;
   const zu = p.filter((r: any) => (pos(r) ?? 0) > 2).length;
-  return html`<section class="k"><h2>Rollläden</h2><a class="z" href="/beschattung" @click=${weg("beschattung")}>${glas("rollo", "", 40)}<div class="w1"><b>${!zu ? "Alle sind offen" : zu === p.length ? "Alle sind unten" : `${zu} von ${p.length} sind unten`}</b><span class="mm">${l.sturm || l.frost || (l.haus.sturm ? "Bei Sturm schützt der Server sie" : "Du fährst sie, der Server schaut zu")}</span></div>${linie("vor", 18)}</a></section>`;
+  return html`<section class="k"><h2>Rollläden</h2><a class="z" href="/beschattung" @click=${weg("beschattung")}>${glas("rollo", "", 40)}<div class="w1"><b>${!zu ? "Alle sind offen" : zu === p.length ? "Alle sind unten" : `${zu} von ${p.length} sind unten`}</b><span class="mm">${l.sturm || l.frost || (heuteNoch(l).liste[0] ? ((n) => `${heuteNoch(l).wer(n.namen)}: ${n.art === "abends" ? "zu" : "auf"} ${wannUhr(l, n.zeit)} Uhr`)(heuteNoch(l).liste[0]) : l.haus.sturm ? "Bei Sturm schützt der Server sie" : "Du fährst sie, der Server schaut zu")}</span></div>${linie("vor", 18)}</a></section>`;
 }
 
 interface Lauf { id: number; stand: "wartet" | "laeuft" | "ok" | "fehler"; soll?: string; text?: string; sah: string }
@@ -139,11 +158,12 @@ class Beschattung extends Seite {
     const [was, i] = this.teil.split("/"), { l, m } = this.d, r = l.liste.find((x: any) => String(x.id) === i);
     if (this.admin && was === "wahl") return this.waehlen();
     if (this.admin && was === "probe") return this.fahrprobe();
+    if (this.admin && was === "zeiten") return this.zeiten();
     if (was === "r" && r) return this.einzeln(r);
     if (!l.liste.length && !m.bereit) return this.leer();
-    const tab = was === "fassade" || was === "automatik" ? was : "";
+    const tab = ["fassade", "tagesplan", "automatik"].includes(was) ? was : "";
     if (this.seite < 0) this.seite = this.sonnenseite();
-    return html`<div class="stapel">${tab ? nothing : this.kopf()}<div class="k reiter breit" role="group" aria-label="Ansicht">${[["", "Räume"], ["fassade", "Fassade"], ["automatik", "Automatik"]].map(([k, t]) => html`<button aria-pressed=${k === tab} @click=${() => geh("beschattung" + (k ? "/" + k : ""), true)}>${t}</button>`)}</div>${tab === "fassade" ? this.fassade() : tab === "automatik" ? this.automatik() : this.raeume()}</div>`;
+    return html`<div class="stapel">${tab ? nothing : this.kopf()}<div class="k reiter breit" role="group" aria-label="Ansicht">${[["", "Räume"], ["fassade", "Fassade"], ["tagesplan", "Tagesplan"], ["automatik", "Automatik"]].map(([k, t]) => html`<button aria-pressed=${k === tab} @click=${() => geh("beschattung" + (k ? "/" + k : ""), true)}>${t}</button>`)}</div>${tab === "fassade" ? this.fassade() : tab === "tagesplan" ? this.tagesplan() : tab === "automatik" ? this.automatik() : this.raeume()}</div>`;
   }
   private leer() {
     const ha = html`<button class="b h" @click=${weg("beschattung/wahl")}>Rollläden auswählen</button>`;
@@ -161,9 +181,21 @@ class Beschattung extends Seite {
     if (!l.liste.length) return html`<section class="k held marke">${hausSzene([])}<div class="heldtext"><p class="hallo">Noch keine Rollläden</p><p class="satz">Deine Markise ist da. Rollläden kommen dazu, wenn du sie auswählst.</p>${this.admin ? html`<div class="fahr"><button class="b h" @click=${weg("beschattung/wahl")}>Rollläden auswählen</button></div>` : nothing}</div></section>`;
     const lage: [string, string] = weg_.length ? ["Bitte nachsehen", "var(--s3)"] : l.sturm ? [l.haus.sturm ? "Schützt bei Sturm" : "Sturm", l.haus.sturm ? "var(--gut)" : "var(--s2)"] : fehlt ? ["Fast fertig", "var(--bl)"] : l.haus.sturm ? ["Bei Sturm geschützt", "var(--gut)"] : ["Nur Knöpfe", "var(--bl)"];
     const titel = faehrt ? (faehrt === 1 ? "Einer fährt" : `${faehrt} fahren`) : !p.length ? "Es fehlt die Fahrprobe" : !unten.length ? "Alle sind offen" : unten.length === p.length ? "Alle sind unten" : `${unten.length} von ${p.length} sind unten`;
-    const satz = l.sturm ? `${l.sturm}.${l.haus.sturm ? " Halb geschlossene fährt der Server ganz auf oder ganz zu." : " Fahre halb geschlossene ganz auf oder ganz zu."}` : l.frost ? `${l.frost}.` : weg_.length ? `${weg_.map((r: any) => r.name).join(", ")}: ${weg_[0].stand.da ? "nicht angekommen" : "keine Verbindung"}.` : fehlt ? `${fehlt === 1 ? "Ein Rollladen fährt" : `${fehlt} Rollläden fahren`} erst nach der Fahrprobe.` : auf.length ? `${auf.map((r: any) => r.name).join(", ")}: ${auf[0].tuer ? "Tür" : "Fenster"} ist offen und bleibt bei „Alle runter“ oben.` : "Gerade spricht nichts gegen das Fahren.";
+    const satz = l.sturm ? `${l.sturm}.${l.haus.sturm ? " Halb geschlossene fährt der Server ganz auf oder ganz zu." : " Fahre halb geschlossene ganz auf oder ganz zu."}` : l.frost ? `${l.frost}.` : weg_.length ? `${weg_.map((r: any) => r.name).join(", ")}: ${weg_[0].stand.da ? "nicht angekommen" : "keine Verbindung"}.` : fehlt ? `${fehlt === 1 ? "Ein Rollladen fährt" : `${fehlt} Rollläden fahren`} erst nach der Fahrprobe.` : auf.length ? `${auf.map((r: any) => r.name).join(", ")}: ${auf[0].tuer ? "Tür" : "Fenster"} ist offen und bleibt bei „Alle runter“ oben.` : this.vorschau();
     return html`<section class="k held marke">${hausSzene(l.liste)}<div class="heldtext"><div class="r um"><span class="c lage" style="--cc:${lage[1]}"><i></i>${lage[0]}</span>${l.temp != null ? html`<span class="c">${zahl(l.temp)} °C draußen</span>` : nothing}</div><p class="hallo" role="status">${titel}</p><p class="satz">${satz}</p>
       ${p.length ? alleKnoepfe(this, l) : nothing}${fehlt && this.admin ? html`<button class="b h" @click=${weg("beschattung/probe")}>Fahrprobe starten</button>` : nothing}</div></section>`;
+  }
+  private vorschau() {
+    const l = this.d.l, h = heuteNoch(l), n = h.liste[0];
+    return n ? `${h.wer(n.namen)} ${h.viele(n.namen) ? (n.art === "abends" ? "schließen" : "öffnen") : n.art === "abends" ? "schließt" : "öffnet"} ${n.zeit >= l.bis ? "morgen" : "heute"} um ${uhr(n.zeit)} Uhr.` : "Gerade spricht nichts gegen das Fahren.";
+  }
+  /** Was noch kommt, oder die Einladung, die Zeiten einzuschalten. */
+  private nochKarte() {
+    const l = this.d.l, h = heuteNoch(l), hand = l.liste.filter((r: any) => r.hand && l.zeiten.an);
+    if (!l.liste.some((r: any) => r.probe)) return nothing;
+    if (!l.zeiten.an) return this.admin ? html`<section class="k"><div class="r">${glas("uhr", "", 42)}<div class="w1"><b>Morgens und abends von selbst?</b><span class="mm">Auf, wenn es hell wird. Zu, wenn es dunkel wird.</span></div></div><button class="b voll" style="margin-top:12px" @click=${weg("beschattung/zeiten")}>Einrichten</button></section>` : nothing;
+    return html`<section class="k"><h2>Heute noch</h2>${h.liste.length ? h.liste.map((x) => html`<div class="z">${glas(x.art === "abends" ? "mond" : "sonne", "", 36)}<div class="w1"><b>${h.wer(x.namen)} ${h.viele(x.namen) ? (x.art === "abends" ? "schließen" : "öffnen") : x.art === "abends" ? "schließt" : "öffnet"}</b><span class="mm">${x.zeit >= l.bis ? "morgen" : "heute"}${x.namen.length > 2 && h.wer(x.namen) !== "Alle" ? `: ${x.namen.join(", ")}` : ""}</span></div><b class="wert">${uhr(x.zeit)}</b></div>`) : html`<p class="m">Heute steht nichts mehr an.</p>`}</section>
+      ${hand.length ? html`<section class="k"><div class="r">${glas("person", "", 42)}<div class="w1"><b>Du hast übernommen</b><span class="mm">${hand.map((r: any) => r.name).join(", ")}: Bis morgen um 5 Uhr fährt der Server hier nur bei Sturm.</span></div></div><button class="b voll" style="margin-top:12px" ?disabled=${this.tut} @click=${() => this.tue(async () => { await ruf("beschattung/weiter", {}); await this.lade(); }, "Der Server fährt wieder nach Plan")}>Wieder nach Plan fahren</button></section>` : nothing}`;
   }
   private kacheln() {
     const l = this.d.l, k = (b: Symbol | HdName, t: string, v: string, e: string, f: string, u: string) => html`<div class="k kz" style="--zf:var(--w-${f})"><span class="r">${glas(b, "", 32)}<span>${t}</span></span><b>${v}${e ? html`<small>${e}</small>` : nothing}</b><span class="mm">${u}</span></div>`;
@@ -175,11 +207,11 @@ class Beschattung extends Seite {
   private raeume() {
     const l = this.d.l, g = [...SEITEN.map((s) => s[0]), -1].map((s) => [s, l.liste.filter((r: any) => r.seite === s)] as [number, any[]]).filter((x) => x[1].length), ohne = l.liste.some((r: any) => r.seite < 0);
     return html`<div class="heute"><div class="stapel">${this.kacheln()}${g.map(([s, r]) => html`<section class="hausseite"><h2><span>${lang(s)}</span><span class="mm">${s < 0 ? "Tippe einen an und wähle die Seite" : l.ort ? sonneText(l.sonne[s]) : ""}</span></h2><div class="rg">${r.map((x: any) => this.karte(x))}</div></section>`)}</div>
-      <div class="stapel seite">${this.markise()}${ohne && this.admin ? html`<section class="k"><div class="r">${glas("kompass", "", 42)}<div class="w1"><b>Wo sind deine Fenster?</b><span class="mm">Mit der Hausseite zeigt „Fassade“, wann die Sonne hereinscheint.</span></div></div></section>` : nothing}
+      <div class="stapel seite">${this.nochKarte()}${this.markise()}${ohne && this.admin ? html`<section class="k"><div class="r">${glas("kompass", "", 42)}<div class="w1"><b>Wo sind deine Fenster?</b><span class="mm">Mit der Hausseite zeigt „Fassade“, wann die Sonne hereinscheint.</span></div></div></section>` : nothing}
         ${this.admin ? html`<div class="r dreier spaet"><button class="b w1" @click=${weg("beschattung/wahl")}>${linie("zahn")}Auswählen</button><button class="b w1" @click=${weg("beschattung/probe")}>${linie("rollo")}Fahrprobe</button></div>` : nothing}</div></div>`;
   }
   private karte(r: any) {
-    const [u, t, f] = zustand(r), s = r.stand, aus = this.tut || !s.da || !r.probe, p = pos(r);
+    const [u, t, f] = zustand(this.d.l, r), s = r.stand, aus = this.tut || !s.da || !r.probe, p = pos(r);
     return html`<div class="k rl"><a href="/beschattung/r/${r.id}" aria-label="${r.name} öffnen" @click=${weg("beschattung/r/" + r.id)}>${fensterBild(p, r.offen === true, r.tuer)}<div class="r sp"><b>${r.name}</b><b>${wo(r)}</b></div><span class="mm">${u}</span></a>${chip(t, f)}
       <div class="vier4"><button class="b" aria-label="${r.name} auf" ?disabled=${aus} @click=${() => fahr(this, r, 0)}>Auf</button>${s.faehrt && s.halt ? html`<button class="b h" aria-label="${r.name} anhalten" ?disabled=${aus} @click=${() => fahr(this, r, "halt")}>Stopp</button>` : nothing}<button class="b" aria-label="${r.name} zu" ?disabled=${aus || !!r.gesperrt} @click=${() => fahr(this, r, 100)}>Zu</button>${s.stellung && !(s.faehrt && s.halt) ? html`<button class="b" aria-label="${r.name} auf ${r.schatten} Prozent" ?disabled=${aus || !!r.gesperrt} @click=${() => fahr(this, r, r.schatten)}>Schatten</button>` : nothing}</div></div>`;
   }
@@ -201,10 +233,52 @@ class Beschattung extends Seite {
           <h2 style="margin-top:18px">Steht etwas im Weg?</h2>${SEITEN.map(([s, , t]) => auswahl(t, String(l.haus.weg[s]), [["5", "nein"], ["15", "wenig"], ["25", "deutlich"], ["35", "sehr viel"]], (v) => this.setze("haus", { weg: { [s]: +v } }), fest))}<p class="mm" style="margin-top:8px">Haus, Baum oder Hügel gegenüber. Das gelbe Band wird dann kürzer.</p></section>` : nothing}</div></div>`;
   }
 
+  // ---- Tagesplan
+  private tagesplan() {
+    const l = this.d.l, B = 960, H = 56, sp = l.bis - l.von, x = (s: number) => Math.max(0, Math.min(B, (s - l.von) / sp * B)), j = jetztS(), p = Math.max(0, Math.min(100, (j - l.von) / sp * 100));
+    const spur = (b: Symbol, t: string, u: string, inhalt: unknown, ziel = "") => html`${ziel ? html`<a class="spurname" href="/${ziel}" @click=${weg(ziel)}>${glas(b, "", 34)}<div><b>${t}</b><span class="mm">${u}</span></div></a>` : html`<div class="spurname">${glas(b, "", 34)}<div><b>${t}</b><span class="mm">${u}</span></div></div>`}<div class="spurbild ${ziel ? "tippbar" : ""}" role="img" aria-label="${t}: ${u}" @click=${ziel ? weg(ziel) : nothing}><svg viewBox="0 0 ${B} ${H}" preserveAspectRatio="none">${inhalt}<line class="nurlinie" x1=${x(j)} x2=${x(j)} y1="0" y2=${H} vector-effect="non-scaling-stroke"/></svg></div>`;
+    const hoch = l.ort ? Array.from({ length: 97 }, (_, i) => [l.von + i * sp / 96, sonnenstand(l.ort.lat, l.ort.lon, l.von + i * sp / 96)[0]]).filter(([, h]) => h > 0) : [], spitze = Math.max(0, ...hoch.map(([, h]) => h));
+    const block = (a: number, b: number, z: number, plan: boolean) => b > a ? svg`<rect x=${x(a) + 1} width=${Math.max(2, x(b) - x(a) - 2)} y="12" height="32" rx="7" fill=${BLAU} fill-opacity=${(.13 + .82 * z / 100) * (plan ? .5 : 1)} stroke=${plan ? BLAU : "none"} stroke-opacity=".75" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>` : nothing;
+    const reihe = (r: any) => {
+      const heute = r.plan.filter((q: any) => q.zeit < l.bis), nun = pos(r) ?? 0; let ab = j, z = nun; const kommt = [];
+      for (const q of [...heute, { zeit: l.bis, ziel: 0 }]) { kommt.push(block(ab, q.zeit, z, true)); ab = q.zeit; z = q.ziel; }
+      return spur("rollo", r.name, !r.probe ? "Fahrprobe fehlt" : r.wartet || (l.zeiten.an && r.hand ? "von Hand, bis morgen" : naechster(l, r)) || wo(r), svg`${r.tag.map(([a, b, y]: number[]) => y > 2 ? block(a, b, y, false) : nothing)}${r.probe && r.stand.da ? kommt : nothing}`, "beschattung/r/" + r.id);
+    };
+    const z = l.zeiten;
+    return html`<div class="heute"><div class="stapel"><section class="k"><h2>Tagesplan</h2>${l.liste.length ? html`<div class="tagesbild">${l.ort ? spur("sonne", "Sonne", `bis ${Math.round(spitze)}° hoch`, hoch.length > 1 ? svg`<polygon points="${x(hoch[0][0])},${H} ${hoch.map(([t, h]) => `${x(t).toFixed(0)},${(H - h / 66 * (H - 4)).toFixed(1)}`).join(" ")} ${x(hoch.at(-1)![0])},${H}" fill=${GELB} fill-opacity=".45"/>` : nothing) : nothing}${l.liste.map(reihe)}
+        <div class="skalazeile" aria-hidden="true"><div>${[0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => html`<span class=${h % 6 ? "nurbreit" : ""} style="left:${h / 24 * 100}%">${String(h).padStart(2, "0")}</span>`)}</div></div><div class="nun" aria-hidden="true"><div><i style="left:${p}%"><span>${uhr(j)}</span></i></div></div></div>
+        <div class="legende"><span><i style="background:${BLAU}"></i>zu, je kräftiger, desto weiter</span><span><i class="geplant"></i>geplant</span></div><p class="mm" style="margin-top:8px">Tippe eine Zeile an, um den Rollladen einzustellen.</p>` : html`<p class="m">Hier steht der Tag deiner Rollläden, sobald du welche auswählst.</p>`}</section></div>
+      <div class="stapel seite">${this.nochKarte()}${z.an ? html`<section class="k"><h2>Heute</h2><div class="z">${glas("sonne", "", 36)}<div class="w1"><b>Es wird hell</b><span class="mm">Sonnenaufgang ${z.licht.auf ? uhr(z.licht.auf) : "–"}</span></div><b class="wert">${z.licht.hell ? uhr(z.licht.hell) : "–"}</b></div><div class="z">${glas("mond", "", 36)}<div class="w1"><b>Es wird dunkel</b><span class="mm">Sonnenuntergang ${z.licht.unter ? uhr(z.licht.unter) : "–"}</span></div><b class="wert">${z.licht.dunkel ? uhr(z.licht.dunkel) : "–"}</b></div>${z.frei ? html`<p class="mm" style="margin-top:8px">${z.frei}: Heute gelten die Zeiten zum Ausschlafen.</p>` : nothing}</section>
+        ${this.admin ? html`<button class="b voll" @click=${weg("beschattung/zeiten")}>Zeiten einstellen</button>` : nothing}` : nothing}</div></div>`;
+  }
+
+  // ---- Zeiten
+  private setzeZeiten = (d: object, t = "Gespeichert") => this.setze("zeiten", d, t);
+  private async zeitenAn(v: boolean) {
+    if (v && !(await frage("Fährt sie sonst noch jemand?", "Schalte vorher die Zeiten in Home Assistant oder in der Integration ab. Sonst fahren zwei gegeneinander.", "Nur noch der Server"))) { await this.lade(); this.requestUpdate(); return; }
+    await this.setzeZeiten({ an: v, ...(v ? { allein: true } : {}) }, v ? "Der Server fährt ab jetzt morgens und abends" : "Der Server fährt nicht mehr nach Zeit");
+  }
+  private zeitwahl(titel: string, u: string, n: string, von: number, bis: number) {
+    const w = this.d.l.zeiten[n];
+    return html`<label class="schalter"><span><b>${titel}</b><span class="mm">${u}</span></span><select ?disabled=${this.tut} @change=${(e: any) => this.setzeZeiten({ [n]: e.target.value })}>${viertel(von, bis, w).map((t) => html`<option value=${t} ?selected=${t === w}>${t}</option>`)}</select></label>`;
+  }
+  private zeiten() {
+    const l = this.d.l, z = l.zeiten, fest = this.tut, tuer = l.liste.filter((r: any) => r.tuer && !r.kontakt), aus = l.liste.filter((r: any) => r.morgens || r.morgens_frei || r.abends), art = (n: string, w: [string, string][]) => auswahl("Wann?", z[n], w, (v) => this.setzeZeiten({ [n]: v }), fest);
+    const satz = (r: any) => [r.morgens && (r.morgens === "nie" ? "öffnet unter der Woche nie" : `öffnet unter der Woche ${r.morgens}`), r.morgens_frei && (r.morgens_frei === "nie" ? "öffnet am Wochenende nie" : `öffnet am Wochenende ${r.morgens_frei}`), r.abends && (r.abends === "nie" ? "schließt nie" : `schließt ${r.abends}`)].filter(Boolean).join(", ");
+    const kopf = html`<section class="k"><h2>Von selbst fahren</h2><label class="schalter erst"><span><b>Morgens und abends</b><span class="mm">${z.an ? "Der Server fährt nach deinen Zeiten" : "Schalte es ein, wenn unten alles passt"}</span></span><input type="checkbox" role="switch" .checked=${z.an} ?disabled=${fest} @change=${(e: any) => this.zeitenAn(e.target.checked)}></label>${!l.ort ? html`<p class="fehler" style="margin-top:8px">Es fehlt dein Ort. Bis dahin gelten nur die Uhrzeiten.</p>` : nothing}</section>`;
+    return html`<div class="g2"><div class="stapel">${kopf}
+        <section class="k"><h2>Morgens öffnen</h2>${schalter("Öffnen", z.morgens && z.licht.hell ? `Hell wird es heute um ${uhr(z.licht.hell)}` : "", z.morgens, (v) => this.setzeZeiten({ morgens: v }), fest)}${z.morgens ? html`${art("morgens_art", [["hell", "es wird hell"], ["auf", "Sonnenaufgang"], ["uhr", "feste Uhrzeit"]])}${this.zeitwahl(z.morgens_art === "uhr" ? "Um" : "Nicht vor", "Montag bis Freitag", "morgens_ab", 4, 12)}${this.zeitwahl(z.morgens_art === "uhr" ? "Um" : "Nicht vor", "Wochenende und Feiertage", "morgens_frei", 4, 12)}` : nothing}</section>
+        <section class="k"><h2>Abends schließen</h2>${schalter("Schließen", z.abends && z.licht.dunkel ? `Dunkel wird es heute um ${uhr(z.licht.dunkel)}` : "", z.abends, (v) => this.setzeZeiten({ abends: v }), fest)}${z.abends ? html`${art("abends_art", [["dunkel", "es wird dunkel"], ["unter", "Sonnenuntergang"], ["uhr", "feste Uhrzeit"]])}${z.abends_art !== "uhr" ? this.zeitwahl("Nicht vor", "im Winter wird es früh dunkel", "abends_ab", 15, 23) : nothing}${this.zeitwahl(z.abends_art === "uhr" ? "Um" : "Spätestens", z.abends_art === "uhr" ? "" : "im Sommer wird es spät dunkel", "abends_bis", 16, 24)}` : nothing}</section></div>
+      <div class="stapel"><section class="k"><h2>Ausnahmen</h2>${aus.map((r: any) => html`<a class="z" href="/beschattung/r/${r.id}" @click=${weg("beschattung/r/" + r.id)}>${glas("rollo", "", 36)}<div class="w1"><b>${r.name}</b><span class="mm">${satz(r)}</span></div>${linie("vor", 18)}</a>`)}${aus.length ? nothing : html`<p class="m">Noch keine. Alle fahren zur gleichen Zeit.</p>`}
+          <label class="schalter"><span><b>Ausnahme für</b><span class="mm">zum Beispiel ausschlafen oder das Kinderzimmer</span></span><select @change=${(e: any) => { if (e.target.value) geh("beschattung/r/" + e.target.value); }}><option value="">wählen</option>${l.liste.map((r: any) => html`<option value=${r.id}>${r.name}</option>`)}</select></label></section>
+        ${tuer.length ? html`<section class="k"><div class="r">${glas("fenster", "", 42)}<div class="w1"><b>${tuer.map((r: any) => r.name).join(", ")}</b><span class="mm">Ohne Kontakt schließt der Server eine Tür abends nicht. Sonst könnte er dich aussperren.</span></div></div></section>` : nothing}
+        <section class="k"><h2>Gut zu wissen</h2><p class="m">Fährst du selbst, lässt der Server diesen Rollladen bis morgen um 5 Uhr in Ruhe. Mit „Wieder nach Plan fahren“ gibst du ihn früher zurück.</p><p class="m" style="margin-top:8px">Steht abends die Tür offen, wartet er bis zu fünf Stunden und schließt, wenn sie zwei Minuten zu ist.</p></section></div></div>`;
+  }
+
   // ---- Automatik
   private automatik() {
     const l = this.d.l, h = l.haus, fest = !this.admin || this.tut, regel = (b: Symbol, t: string, u: string) => html`<div class="z">${glas(b, "", 36)}<div class="w1"><b>${t}</b><span class="mm">${u}</span></div></div>`;
-    return html`<div class="g2"><div class="stapel"><section class="k"><h2>Das macht der Server von selbst</h2>${schalter("Bei Sturm nie halb", "Er fährt halb geschlossene Rollläden ganz auf oder ganz zu, was näher liegt. Ist das Fenster offen, immer auf", h.sturm, (v) => this.setze("haus", { sturm: v }, v ? "Der Server schützt sie bei Sturm" : "Der Server fährt nichts mehr von selbst"), fest)}
+    return html`<div class="g2"><div class="stapel"><section class="k"><h2>Das macht der Server von selbst</h2><a class="z" href="/beschattung/zeiten" @click=${this.admin ? weg("beschattung/zeiten") : (e: Event) => e.preventDefault()}>${glas("uhr", l.zeiten.an ? "" : GRAU, 36)}<div class="w1"><b>Morgens und abends</b><span class="mm">${l.zeiten.an ? "ist an, tippe für Zeiten und Ausnahmen" : "ist aus"}</span></div>${this.admin ? linie("vor", 18) : nothing}</a>${schalter("Bei Sturm nie halb", "Er fährt halb geschlossene Rollläden ganz auf oder ganz zu, was näher liegt. Ist das Fenster offen, immer auf", h.sturm, (v) => this.setze("haus", { sturm: v }, v ? "Der Server schützt sie bei Sturm" : "Der Server fährt nichts mehr von selbst"), fest)}
         ${auswahl("Ab Böen von", String(h.ab), [["50", "50 km/h"], ["62", "62 km/h"], ["75", "75 km/h"], ["89", "89 km/h"]], (v) => this.setze("haus", { ab: +v }), fest || !h.sturm)}<p class="mm" style="margin-top:10px">Außenjalousien und Stoffrollos fährt er dabei hoch, ab ihrer eigenen Windgrenze. Die Art stellst du beim einzelnen Rollladen ein.</p></section></div>
       <div class="stapel"><section class="k"><h2>Gilt immer</h2>${regel("fenster", "Tür oder Fenster offen", "fährt bei „Alle runter“ nicht mit. Geht die Tür unterwegs auf, hält er an")}${regel("schild", "Tür ohne Kontakt", "fährt nie von selbst und nicht mit „Alle runter“ herunter. So sperrt er dich nicht aus")}${regel("schnee", "Frost und Nässe", "Unter 4 °C nach Regen oder Schnee fährt er nichts von selbst. Du wirst vorher gefragt")}</section>
         ${this.d.m.bereit ? html`<button class="b voll" @click=${weg("markise")}>Regeln der Markise</button>` : nothing}</div></div>`;
@@ -212,17 +286,19 @@ class Beschattung extends Seite {
 
   // ---- Ein Rollladen
   private einzeln(r: any) {
-    const fest = !this.admin || this.tut, s = (d: object, t?: string) => this.setze(String(r.id), d, t), [u, t, f] = zustand(r), st = r.stand, aus = this.tut || !st.da || !r.probe, p = pos(r), k = r.kontakt ? r.kontakt.fremd + "|" + r.kontakt.e : "", kl = this.kontakte ?? [];
-    const kopf = html`<section class="k">${fensterBild(p, r.offen === true, r.tuer)}<div class="r sp" style="margin-top:12px"><h3>${r.name}</h3><b>${wo(r)}</b></div><p class="mm">${u}</p>${chip(t, f)}
+    const fest = !this.admin || this.tut, s = (d: object, t?: string) => this.setze(String(r.id), d, t), [u, t, f] = zustand(this.d.l, r), st = r.stand, aus = this.tut || !st.da || !r.probe, p = pos(r), k = r.kontakt ? r.kontakt.fremd + "|" + r.kontakt.e : "", kl = this.kontakte ?? [];
+    const kopf = html`<section class="k">${fensterBild(p, r.offen === true, r.tuer)}<div class="r sp" style="margin-top:12px"><h3>${r.name}</h3><b>${wo(r)}</b></div><p class="mm">${u}</p>${chip(t, f)}${r.hand && this.d.l.zeiten.an ? html`<button class="b voll" style="margin-top:12px" ?disabled=${this.tut} @click=${() => this.tue(async () => { await ruf(`beschattung/${r.id}/fahren`, { ziel: "weiter" }); await this.lade(); }, "Der Server fährt ihn wieder nach Plan")}>Wieder nach Plan fahren</button>` : nothing}
       ${r.probe ? html`<div class="fahr"><button class="b" ?disabled=${aus} @click=${() => fahr(this, r, 0)}>Auf</button>${st.halt ? html`<button class="b" ?disabled=${aus} @click=${() => fahr(this, r, "halt")}>Stopp</button>` : nothing}<button class="b" ?disabled=${aus || !!r.gesperrt} @click=${() => fahr(this, r, 100)}>Zu</button></div>
         ${st.stellung && st.da ? html`<label class="stellung"><span class="nurlese">Wie weit zu, in Prozent</span><input type="range" min="0" max="100" step="5" .value=${String(p ?? 0)} ?disabled=${aus || !!r.gesperrt} @input=${(e: any) => { e.target.nextElementSibling.textContent = e.target.value + " %"; }} @change=${async (e: any) => { await fahr(this, r, +e.target.value); const q = pos(this.d.l.liste.find((x: any) => x.id === r.id) ?? r) ?? 0; e.target.value = String(q); e.target.nextElementSibling.textContent = q + " %"; }}><b>${p ?? 0} %</b></label><p class="mm">0 % ist offen, 100 % ist zu.</p>` : nothing}` : this.admin ? html`<button class="b h voll" style="margin-top:12px" @click=${weg("beschattung/probe")}>Fahrprobe starten</button>` : nothing}</section>`;
     const zusatz: Record<string, string> = { laeuft: "fährt gerade", fehlt: "nicht angekommen", gestoppt: "angehalten", abgebrochen: "abgebrochen", offen: "ohne Rückmeldung" };
     const verlauf = html`<section class="k"><h2>Was er getan hat</h2>${r.verlauf.length ? r.verlauf.map((x: any) => html`<div class="z">${glas(x.stand === "fehlt" ? "achtung" : x.wer === "Server" ? "schild" : "person", x.stand === "fehlt" ? ORANGE : x.wer === "Server" ? GRUEN : "", 36)}<div class="w1"><b>${x.ziel === 0 ? "Hoch" : x.ziel === 100 ? "Runter" : `Auf ${x.ziel} % zu`}${zusatz[x.stand] ? html`<span class="mm">${zusatz[x.stand]}${x.text ? `: ${x.text}` : ""}</span>` : nothing}</b><span class="mm">${wann(x.zeit)} · ${x.wer === "Server" ? x.grund : x.wer === "Hand" ? "am Schalter oder in Home Assistant" : `von ${x.wer}`}</span></div></div>`) : html`<p class="m">Noch nichts. Hier steht jede Fahrt mit ihrem Grund.</p>`}</section>`;
     if (!this.admin) return html`<div class="g2">${kopf}${verlauf}</div>`;
+    const l0 = this.d.l, eigen = (a: string, b: string, n: string, von: number, bis: number) => html`<label class="schalter"><span><b>${a}</b><span class="mm">${b}</span></span><select ?disabled=${fest} @change=${(e: any) => s({ [n]: e.target.value })}><option value="" ?selected=${!r[n]}>wie alle</option><option value="nie" ?selected=${r[n] === "nie"}>nie</option>${viertel(von, bis, r[n]).map((v) => html`<option value=${v} ?selected=${v === r[n]}>${v}</option>`)}</select></label>`;
     return html`<div class="g2"><div class="stapel">${kopf}${verlauf}</div><div class="stapel"><section class="k"><h2>Wo ist er?</h2>${auswahl("Seite des Hauses", String(r.seite), [["-1", "wählen"], ...SEITEN.map(([v, , x]) => [String(v), x] as [string, string])], (v) => s({ seite: +v }), fest)}${auswahl("Stockwerk", String(r.etage), [["0", "unten"], ["1", "oben"]], (v) => s({ etage: +v }), fest)}
           <label class="feld" style="margin-top:14px">Name<input type="text" maxlength="40" .value=${r.name} ?disabled=${fest} @change=${(e: any) => s({ name: e.target.value })}></label></section>
       <section class="k"><h2>Tür oder Fenster</h2>${schalter("Das ist eine Tür", "Ohne Kontakt schließt der Server sie nie von selbst", r.tuer, (v) => s({ tuer: v }), fest)}${auswahl("Kontakt", k, [["", "keiner"], ...(k && !kl.some((x) => x.fremd + "|" + x.e === k) ? [[k, "ausgewählt"] as [string, string]] : []), ...kl.map((x) => [x.fremd + "|" + x.e, x.name + (x.raum ? `, ${x.raum}` : "")] as [string, string])], (v) => { const x = kl.find((y) => y.fremd + "|" + y.e === v); s({ kontakt: x ? { fremd: x.fremd, e: x.e } : null }); }, fest)}
           <p class="mm" style="margin-top:8px">${r.kontakt ? r.offen == null ? "Der Kontakt meldet gerade nichts." : `Gerade ${r.offen ? "offen" : "geschlossen"}.` : "Mit Kontakt bleibt er oben, solange offen ist."}</p></section>
+      <section class="k"><h2>Morgens und abends</h2>${l0.zeiten.an ? nothing : html`<p class="mm">Gilt erst, wenn du die Zeiten einschaltest.</p>`}${eigen("Öffnen", "Montag bis Freitag", "morgens", 4, 12)}${eigen("Öffnen", "Wochenende und Feiertage", "morgens_frei", 4, 12)}${r.tuer && !r.kontakt ? html`<p class="mm" style="margin-top:8px">Abends schließt er diese Tür erst, wenn sie einen Kontakt hat.</p>` : eigen("Schließen", "abends", "abends", 15, 24)}</section>
       <section class="k"><h2>Behang</h2>${auswahl("Art", r.art, [["rollladen", "Rollladen"], ["jalousie", "Außenjalousie"], ["stoff", "Stoffrollo außen"]], (v) => s({ art: v }), fest)}${r.art !== "rollladen" ? auswahl("Im Wind hochfahren ab", String(r.grenze), [...new Set([30, 38, 45, 50, 60, r.grenze])].sort((a, b) => a - b).map((v) => [String(v), `${v} km/h`] as [string, string]), (v) => s({ grenze: +v }), fest) : nothing}
           ${st.stellung ? auswahl("Knopf „Schatten“", String(r.schatten), [50, 60, 70, 80, 90].map((v) => [String(v), `${v} % zu`] as [string, string]), (v) => s({ schatten: +v }), fest) : nothing}</section>
       <button class="b voll" ?disabled=${fest} @click=${async () => { if (await frage("Nicht mehr fahren?", `Der Server lässt „${r.name}“ dann in Ruhe. In Home Assistant ändert sich nichts.`, "Entfernen", { rot: true })) { if (await this.tue(() => ruf("beschattung/" + r.id, undefined, "DELETE"))) geh("beschattung"); } }}>Rollladen entfernen</button></div></div>`;
@@ -260,7 +336,7 @@ class Beschattung extends Seite {
     return html`<div class="schmal stapel"><section class="k"><h3>${fertig ? "Lief alles in die richtige Richtung?" : "Sieh auf deine Rollläden"}</h3><p class="m" role="status">${fertig ? "Tippe an, was nicht gestimmt hat." : `${name(this.lauf.find((x) => x.stand === "laeuft")?.id ?? 0) || "Gleich geht es weiter"}`}</p>
       ${this.lauf.map((x, i) => html`<div class="z probe">${glas(x.stand === "fehler" ? "achtung" : x.stand === "ok" ? "ok" : x.stand === "laeuft" ? "rollo" : "uhr", x.stand === "fehler" ? ORANGE : x.stand === "ok" ? GRUEN : x.stand === "wartet" ? GRAU : "", 36)}<div class="w1"><b>${name(x.id)}</b><span class="mm">${x.stand === "ok" ? `sollte kurz ${x.soll} fahren` : x.stand === "laeuft" ? "fährt jetzt" : x.stand === "fehler" ? x.text : "kommt noch"}</span>
         ${x.stand === "ok" && fertig ? html`<div class="reiter klein mulde" role="group" aria-label="${name(x.id)}: Was hast du gesehen?">${[["richtig", "Stimmt"], ["falsch", "Falsch herum"], ["nichts", "Nichts"]].map(([v, t]) => html`<button aria-pressed=${x.sah === v} @click=${() => { this.lauf = this.lauf.map((y, n) => n === i ? { ...y, sah: v } : y); }}>${t}</button>`)}</div>` : nothing}</div></div>`)}</section>
-      ${fertig && !l.haus.gefragt ? html`<section class="k"><h2>Darf der Server bei Sturm helfen?</h2>${schalter("Bei Sturm nie halb", "Er fährt halb geschlossene ganz auf oder ganz zu. Sonst fährt er nichts von selbst", this.sturm, (v) => { this.sturm = v; this.requestUpdate(); })}</section>` : nothing}
+      ${fertig && !l.haus.gefragt ? html`<section class="k"><h2>Darf der Server bei Sturm helfen?</h2>${schalter("Bei Sturm nie halb", "Er fährt halb geschlossene ganz auf oder ganz zu", this.sturm, (v) => { this.sturm = v; this.requestUpdate(); })}</section>` : nothing}
       ${fertig ? html`${gut.length ? html`<button class="b h voll" ?disabled=${this.tut} @click=${async () => { const alt = this.lauf, nichts = gut.filter((x) => x.sah === "nichts").length; if (await this.tue(async () => { await ruf("beschattung/antwort", { antworten: Object.fromEntries(gut.map((x) => [x.id, x.sah])) }); if (!l.haus.gefragt) await ruf("beschattung/haus", { sturm: this.sturm }, "PUT"); })) { sag(nichts || alt.length > gut.length ? "Gespeichert. Einer fehlt noch" : "Die Richtungen stimmen jetzt"); geh("beschattung"); } }}>Fertig</button>` : nothing}<button class="b voll" @click=${() => { this.lauf = []; }}>Noch einmal</button>` : html`<button class="b voll" @click=${() => { this.abbruch = true; }}>Abbrechen</button>`}</div>`;
   }
   private sturm = true;
