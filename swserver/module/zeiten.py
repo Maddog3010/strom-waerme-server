@@ -5,12 +5,15 @@ Hier wird nur gerechnet und gemerkt. Ob gefahren wird, entscheidet der Takt in r
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import re
+import secrets
 
 from ..verbindungen.dienst import Stoerung
 from .energie import sonnenhoehe
 
 VORGABE = {"an": False, "morgens": True, "morgens_art": "hell", "morgens_ab": "06:45", "morgens_frei": "08:30", "abends": True, "abends_art": "dunkel", "abends_ab": "16:00", "abends_bis": "22:00"}
+URLAUB = {"an": False, "von": "", "bis": "", "streu": 30}
 LICHT = {"hell": -3, "auf": -.8, "dunkel": -4, "unter": -.8}                  # Höhe der Sonne in Grad
 FENSTER, GEDULD = 3600, 5 * 3600                                              # so lange holt er Verpasstes nach, und so lange wartet er auf eine offene Tür
 UHR = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
@@ -68,6 +71,39 @@ class Zeiten:
         if x["an"] != z["an"]:
             self.k.p.schreib(wer, "rollo", "Der Server fährt die Rollläden morgens und abends" if x["an"] else "Keine Zeiten für die Rollläden mehr", "")
 
+    # ---- Urlaub
+    def urlaub(self) -> dict:
+        return {**URLAUB, **(self.sp.wert("rollo.urlaub") or {})}
+
+    def verreist(self, t: dt.date, u: dict | None = None) -> bool:
+        u = u or self.urlaub()
+        return bool(u["an"] and u["von"] <= t.isoformat() <= u["bis"])
+
+    def setze_urlaub(self, d: dict, wer: str) -> None:
+        u = self.urlaub()
+        x = {**u, **{n: d[n] for n in URLAUB if n in d}}
+        try:
+            von, bis = dt.date.fromisoformat(x["von"]), dt.date.fromisoformat(x["bis"])
+        except (TypeError, ValueError) as err:
+            raise Stoerung("Wähle den ersten und den letzten Tag.") from err
+        if not isinstance(x["an"], bool) or type(x["streu"]) is not int or x["streu"] not in (15, 30, 45, 60):
+            raise Stoerung("Diese Einstellung geht nicht.")
+        if bis < von or (bis - von).days > 180:
+            raise Stoerung("Der letzte Tag muss nach dem ersten liegen, höchstens ein halbes Jahr später.")
+        if x["an"] and bis < self.tag(self.k.rollos.jetzt()):
+            raise Stoerung("Der letzte Tag ist schon vorbei.")
+        if x["an"] and not self.lies()["an"]:
+            raise Stoerung("Schalte zuerst „Morgens und abends“ ein. Im Urlaub fährt der Server nach diesen Zeiten, nur unregelmäßig.")
+        self.sp.setze("rollo.urlaub", {**x, "von": von.isoformat(), "bis": bis.isoformat(), "salz": u.get("salz") or secrets.token_hex(8)})
+        self.vergangenes_zaehlt_nicht()
+        if x["an"] != u["an"]:
+            self.k.p.schreib(wer, "rollo", "Urlaub: Die Rollläden fahren unregelmäßig" if x["an"] else "Urlaub beendet", "")
+
+    def _streue(self, i: int, x: dict, u: dict) -> dict:
+        """Jeder Rollladen, jeder Tag anders, aber den ganzen Tag gleich: sonst spränge der Plan bei jedem Blick."""
+        z = int.from_bytes(hashlib.sha256(f"{u.get('salz')}|{i}|{x['tag']}|{x['art']}".encode()).digest()[:4]) / 2 ** 32
+        return {**x, "zeit": x["zeit"] + int((z if x["art"] == "morgens" else z - .5) * u["streu"] * 60)}      # morgens nie früher als sonst
+
     @staticmethod
     def pruefe(v: object) -> bool:
         return isinstance(v, str) and (v in ("", "nie") or bool(UHR.fullmatch(v)))
@@ -114,7 +150,8 @@ class Zeiten:
             dunkel = self.licht(t, "unter" if self.kalt and z["abends_art"] == "dunkel" and t == self.tag(self.k.rollos.jetzt()) else z["abends_art"]) if z["abends_art"] != "uhr" else None
             zeit = self._um(t, r["abends"]) if r["abends"] else bis if dunkel is None else min(bis, max(dunkel, self._um(t, z["abends_ab"])))
             l.append({"zeit": int(zeit), "art": "abends", "ziel": 100, "tag": t.isoformat()})
-        return l
+        u = self.urlaub()
+        return [self._streue(r["id"], x, u) for x in l] if self.verreist(t, u) else l
 
     # ---- Merken
     def getan(self, i: int, x: dict) -> None:

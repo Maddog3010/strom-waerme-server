@@ -673,6 +673,15 @@ async def beschattung_zeiten(req):
     return gut()
 
 
+@r.put("/api/beschattung/urlaub")
+@admin
+async def beschattung_urlaub(req):
+    k = req.app[K]
+    k.rollos.zeiten.setze_urlaub(await daten(req), req["wer"]["name"])
+    k.melde("rollo")
+    return gut()
+
+
 @r.put("/api/beschattung/hitze")
 @admin
 async def beschattung_hitze(req):

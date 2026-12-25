@@ -22,6 +22,8 @@ Tippe in der Leiste auf „Beschattung“ und wähle deine Rollläden aus Home A
 
 Von selbst fährt der Server Rollläden morgens und abends, bei Hitze und Kälte und bei Sturm, alles erst, wenn du es einschaltest. Türen und Fenster mit Kontakt bleiben offen, solange sie offen stehen.
 
+Bist du verreist, wähle unter „Automatik“, „Urlaub“ den ersten und den letzten Tag. Dann fährt jeder Rollladen jeden Tag zu einer etwas anderen Zeit. Unter „Meldungen“ wählst du je Handy, ob sich Rollläden melden, wenn etwas hakt.
+
 ## Markise
 
 Tippe in der Leiste auf „Beschattung“, dann auf „Markise“, und wähle den Antrieb aus Home Assistant. Danach folgt die Fahrprobe: Der Server fährt kurz, und du sagst, ob sie herauskam oder hineinfuhr. Stelle dann die Windklasse ein und schalte „Schützen“ ein.

@@ -154,6 +154,10 @@ Fährst du selbst, lässt der Server diesen Rollladen bis 5 Uhr am nächsten Mor
 
 **Hitze und Wärme:** Schalte zuerst den Hitzeschutz in Home Assistant oder in der Integration ab. Unter **Automatik**, **Hitze draußen halten** siehst du, wie ein klarer Julitag liefe, und an heißen Tagen, was der Server getan hätte. Passt es, schaltest du es ein. Er schließt ab 25 °C Tageshöchstwert nur die Sonnenseite, ohne eigene Wahl bis 70 %. Dafür muss der Antrieb Zwischenstellungen kennen und die Hausseite gewählt sein. **Sonnenwärme hereinlassen** öffnet an kalten, sonnigen Tagen, was auf der Sonnenseite noch unten ist.
 
+**Urlaub:** Schalte zuerst „Morgens und abends“ ein. Unter **Automatik**, **Urlaub** wählst du den ersten und den letzten Tag. Dazwischen fährt jeder Rollladen jeden Tag zu einer etwas anderen Zeit: morgens etwas später, abends etwas früher oder später. Danach gelten von selbst wieder deine Zeiten. Ausnahmen, Sturm, Frost und Hitzeschutz gelten weiter. Schließe vor der Abreise Türen und Fenster, denn bei offener Tür bleibt der Rollladen oben.
+
+**Aufs Handy:** Unter **Meldungen** tippst du dein Handy an und wählst bei „Rollläden“ zwischen „nichts“, „wenn etwas hakt“ und „auch jede Fahrt“. Es hakt, wenn einer nach zwei Versuchen nicht ankommt oder abends eine Tür nach einer halben Stunde noch offen steht. Solche Meldungen kommen nur zwischen 7 und 22 Uhr und nicht in deiner Ruhezeit.
+
 **Automatik bei Sturm:** Sie wirkt nur, wenn „Bei Sturm nie halb“ an ist. Er fährt dann ganz auf oder ganz zu, was näher liegt. Bei offenem Fenster fährt er immer auf. Unter 4 °C nach Regen oder Schnee bewegt er nichts von selbst.
 
 Offene Türen und Fenster mit Kontakt lässt „Alle runter“ aus, Türen ohne Kontakt auch. Einzeln kannst du sie trotzdem fahren.

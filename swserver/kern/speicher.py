@@ -69,6 +69,9 @@ SCHRITTE = [
     CREATE TABLE rollo(id INTEGER PRIMARY KEY AUTOINCREMENT, geraet INTEGER NOT NULL REFERENCES geraet(id) ON DELETE CASCADE, e TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', angaben TEXT NOT NULL DEFAULT '{}',
       angelegt INTEGER NOT NULL, UNIQUE(geraet, e));
     """,
+    """
+    ALTER TABLE empfaenger ADD COLUMN rollo INTEGER NOT NULL DEFAULT 0;
+    """,
 ]
 
 

@@ -26,6 +26,7 @@ GRENZEN = {"rollladen": 0, "jalousie": 45, "stoff": 38}                       # 
 STURM_AB, HALB = 62, (6, 94)                                                  # Windstärke 8. Zwischen diesen Stellungen hängt ein Rollladen halb
 KALT, NASS = 4, 86400                                                         # so kalt und so lange nach dem letzten Regen kann er angefroren sein
 PROBE_DAUER, VERSATZ = 2.5, .7
+TAG, NOCH_OFFEN = (7, 22), 1800                                               # nur tagsüber aufs Handy, und so lange darf die Tür abends noch offen sein
 RUHE_TUER = 120                                                               # so lange muss die Tür zu sein, bevor er abends schließt
 KONTAKTE = {"window", "door", "opening", "garage_door"}
 ANGEKOMMEN = "stand NOT IN ('fehlt','gestoppt','abgebrochen')"
@@ -43,6 +44,8 @@ class Rollos:
         self.fertig: dict[int, float] = {}
         self.sperre: dict[int, float] = {}
         self.zu_seit: dict[int, float] = {}
+        self.neu: list[tuple] = []                                            # Fahrten des Servers, die noch keiner gemeldet hat
+        self.neu_seit = 0.0
         self.zeiten, self.hitze = Zeiten(k), Hitze(k)
         self.reihe = 0                                                        # steigt mit jedem Befehl an alle, damit ein neuer den alten ablöst
 
@@ -113,7 +116,7 @@ class Rollos:
         self.sp.tu("DELETE FROM rollo WHERE id=?", i)
         self.sp.tu("DELETE FROM fahrt WHERE platz=?", f"r{i}")
         self.sp.tu("DELETE FROM probelauf WHERE platz=?", f"r{i}")
-        for n in ("stand", "trotz", "probe", "hand", "plan", "wartet", "schatten", "lauf"):
+        for n in ("stand", "trotz", "probe", "hand", "plan", "wartet", "schatten", "lauf", "gewarnt", "offen"):
             self.sp.tu("DELETE FROM einstellung WHERE name=?", f"rollo.{n}.{i}")
         self.k.p.schreib(wer, "rollo", "Rollladen abgewählt", r["name"])
         gebraucht = self.sp.eine("SELECT 1 FROM platz WHERE geraet=? UNION SELECT 1 FROM rollo WHERE geraet=? UNION SELECT 1 FROM verbraucher WHERE geraet=?", r["geraet"], r["geraet"], r["geraet"])
@@ -352,7 +355,10 @@ class Rollos:
             self.sp.setze(f"rollo.trotz.{i}", int(jetzt) + 12 * 3600 if any(x["art"] == "sturm" for x in l) else None)
         f = self.sp.tu("INSERT INTO fahrt(zeit, platz, ziel, wer, grund, stand, art) VALUES(?,?,?,?,?,'laeuft',?)", int(jetzt), f"r{i}", ziel, wer, grund, art).lastrowid
         runter = ziel > (s["pos"] if s["pos"] is not None else 100 if s["zu"] else 0)
-        self.auftrag[i] = {"ziel": ziel, "zeit": jetzt, "versuch": 1, "fahrt": f, "runter": runter, "tuer": any(x["art"] == "tuer" for x in l)}
+        self.auftrag[i] = {"ziel": ziel, "zeit": jetzt, "versuch": 1, "fahrt": f, "runter": runter, "wer": wer, "grund": grund, "tuer": any(x["art"] == "tuer" for x in l)}
+        if wer == "Server":
+            self.neu.append((r["name"], ziel, art, grund))
+            self.neu_seit = jetzt
         self.k.p.schreib(wer, "rollo", {0: "Rollladen fährt hoch", 100: "Rollladen fährt runter"}.get(ziel, f"Rollladen fährt auf {ziel} %"), r["name"] + (f", {grund}" if grund else ""))
         self.k.melde("rollo")
         try:
@@ -476,8 +482,28 @@ class Rollos:
             x = self._zur_zeit(r, s, frost, sturm, u, jetzt, hz, h) if zeiten else None
             if x := x or self._zur_sonne(r, s, frost, sturm, u, jetzt, hz, h):
                 dran.append(x)
+        if self.neu and jetzt - self.neu_seit >= 5:
+            self._melde_fahrten(jetzt)
         if dran:                                                              # ein Befehl von Hand löst die Reihe ab, eine zweite Regel nicht
             self.k.starte(self._nacheinander(dran, "Server", self.reihe))
+
+    # ---- Aufs Handy. Nur, wer es eingeschaltet hat, und nie nachts.
+    def _melde(self, art: str, titel: str, text: str, weil: str, jetzt: float) -> None:
+        if TAG[0] <= dt.datetime.fromtimestamp(jetzt, self.k.e.zone).hour < TAG[1] and not self.k.meldestelle.still(jetzt):
+            self.k.meldestelle._sende(art, 1, titel, text, weil, jetzt)
+
+    def _melde_fahrten(self, jetzt: float) -> None:
+        """Fahren mehrere aus demselben Grund, kommt eine Meldung für alle."""
+        gruppen: dict[tuple, list] = {}
+        for name, ziel, art, grund in self.neu:
+            gruppen.setdefault((ziel, art, grund), []).append(name)
+        self.neu = []
+        for (ziel, _, grund), n in gruppen.items():
+            wer, viele = n[0] if len(n) == 1 else f"{len(n)} Rollläden", len(n) > 1
+            if grund in ("Morgens öffnen", "Abends schließen"):
+                grund = "So steht es in deinem Plan"
+            tut = ("öffnen" if viele else "öffnet") if ziel == 0 else ("schließen" if viele else "schließt") if ziel == 100 else f"{'fahren' if viele else 'fährt'} auf {ziel} %"
+            self._melde("rollofahrt", f"{wer} {tut}", f"{', '.join(n)}. {grund}." if viele else f"{grund}.", grund, jetzt)
 
     def _zur_sonne(self, r: dict, s: dict, frost: str, sturm: str, u: dict, jetzt: float, hz: dict, haus: dict) -> tuple | None:
         """Bei Hitze herunter, wo die Sonne scheint, und danach wieder hoch. Bei Kälte auf, damit sie wärmt."""
@@ -528,6 +554,9 @@ class Rollos:
         war = (self.sp.wert(f"rollo.wartet.{i}") or {}).get("grund", "")
         tuer = zu and r["kontakt"] and "offen" in war and jetzt - self.zu_seit.get(i, jetzt) < RUHE_TUER
         if g := "Keine Verbindung" if not s["da"] else frost or wind or (zu and self._tuer(r)) or (war if tuer else ""):
+            if zu and "offen" in g and jetzt - x["zeit"] >= NOCH_OFFEN and self.sp.wert(f"rollo.offen.{i}") != x["tag"]:
+                self.sp.setze(f"rollo.offen.{i}", x["tag"])
+                self._melde("rollo", f"{r['name']} ist noch offen", "Der Rollladen wartet. Er schließt, wenn sie zwei Minuten zu ist." if r["tuer"] else "Der Rollladen wartet. Er schließt, wenn das Fenster zwei Minuten zu ist.", g, jetzt)
             if self.zeiten.warte(i, x, g):
                 self.k.p.schreib("Server", "rollo", "Rollladen wartet", f"{r['name']}, {g}")
                 self.k.melde("rollo")
@@ -579,6 +608,9 @@ class Rollos:
         self._beende(i, "fehlt", "" if s["da"] else "Der Antrieb antwortet nicht.")
         self.sperre[i] = jetzt + NOCHMAL
         self.k.p.schreib("Server", "rollo", "Der Rollladen ist nicht angekommen", r["name"])
+        if a["wer"] == "Server" and jetzt - (self.sp.wert(f"rollo.gewarnt.{i}") or 0) > 6 * 3600:
+            self.sp.setze(f"rollo.gewarnt.{i}", int(jetzt))
+            self._melde("rollo", f"{r['name']}: nicht angekommen", f"{a['grund']}. Er hat sich nach zwei Versuchen nicht wie gewünscht bewegt, bitte sieh nach.", "zwei Versuche ohne Erfolg", jetzt)
         return None
 
     def _hand(self, r: dict, s: dict, sturm: str, jetzt: float) -> None:
@@ -664,5 +696,6 @@ class Rollos:
             mk.append({"platz": p, "name": self.k.markise._geraet(p)["name"], "seite": self.seite_von(e["richtung"]) if e["richtung"] >= 0 else -1, "pos": s["pos"] if s["pos"] is not None else 100 if s["drin"] is False else 0, "da": s["da"], "probe": bool(e["raus"])})
         o, t = self.k.verb.ort, self.zeiten.tag(jetzt)
         z = {**self.zeiten.lies(), "frei": self.zeiten.frei(t), "licht": {n: int(x) for n in ("hell", "auf", "unter", "dunkel") if (x := self.zeiten.licht(t, n))}}
-        return {"hitze": {**hz, "hoechst": hoch, "rueckblick": self.hitze.rueckblick(jetzt, hz["an"]), "sommertag": self.hitze.sommertag(jetzt, h) if o else []}, "zeiten": z, "liste": sorted(l, key=lambda x: (reihe.get(x["seite"], 9), x["etage"], x["name"].lower())), "haus": h, "sonne": sonne, "markisen": mk, "sturm": sturm, "frost": self.frost(u, jetzt), "temp": self.temp(u), "wolken": u.get("wolken"), "wind": u["wind"],
+        ur = self.zeiten.urlaub()
+        return {"urlaub": {**{n: ur[n] for n in ("an", "von", "bis", "streu")}, "jetzt": self.zeiten.verreist(t, ur), "vorbei": bool(ur["bis"]) and ur["bis"] < t.isoformat()}, "hitze": {**hz, "hoechst": hoch, "rueckblick": self.hitze.rueckblick(jetzt, hz["an"]), "sommertag": self.hitze.sommertag(jetzt, h) if o else []}, "zeiten": z, "liste": sorted(l, key=lambda x: (reihe.get(x["seite"], 9), x["etage"], x["name"].lower())), "haus": h, "sonne": sonne, "markisen": mk, "sturm": sturm, "frost": self.frost(u, jetzt), "temp": self.temp(u), "wolken": u.get("wolken"), "wind": u["wind"],
                 "wetter": u["vorhersage"], "ort": {"lat": o["lat"], "lon": o["lon"]} if o else None, "von": int(von.timestamp()), "bis": int(bis.timestamp()), "solar": bool(self.k.module.belegt("energie").get("solar"))}

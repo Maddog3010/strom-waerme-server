@@ -556,6 +556,8 @@ async def _(k, m):
     if not z["an"]:
         return r
     r += _ha(k)
+    if k.rollos.zeiten.verreist(k.rollos.zeiten.tag(jetzt)):
+        r.append(Glied("Urlaub", f"ist an, deshalb fährt jeder bis zu {k.rollos.zeiten.urlaub()['streu']} Minuten anders als sonst", None))
     if "uhr" not in (z["morgens_art"], z["abends_art"]) or not k.verb.ort:
         r.append(Glied("Ort", "ist bekannt" if k.verb.ort else "fehlt, er nimmt nur die Uhrzeiten", bool(k.verb.ort), "einstellung", "Ohne deinen Ort weiß der Server nicht, wann es hell wird.", {"titel": "Zum Ort", "ziel": "verbindungen/ort"}))
     for n, x in enumerate(l, 1):
@@ -864,9 +866,9 @@ def bericht(k, r: dict, mess: dict) -> dict:
     while k.sp.eine("SELECT 1 x FROM bericht WHERE nummer=?", nummer):
         nummer = "FC-" + "".join(secrets.choice(ALPHABET) for _ in range(4))
     namen = {g["name"] for g in k.verb.gewaehlt()}                       # die Markise nennt ihren Namen, wenn es keinen Grund gibt
-    prot = [{"zeit": p["zeit"], "art": p["art"], "text": p["text"], "weil": "" if p["art"] in ("verbindung", "geraet", "meldung", "rollo") or any(p["weil"].startswith(n) for n in namen) else p["weil"]} for p in k.p.lies(0, 25) if p["art"] != "anmeldung"]
+    prot = [{"zeit": p["zeit"], "art": p["art"], "text": p["text"], "weil": "" if p["art"] in ("verbindung", "geraet", "meldung", "rollo") or any(p["weil"].startswith(n) for n in namen) else p["weil"]} for p in k.p.lies(0, 25) if p["art"] != "anmeldung" and not p["text"].startswith("Urlaub")]      # wann niemand zu Hause ist, geht keinen etwas an
     b = {"form": FORM, "nummer": nummer, "zeit": int(time.time()), "version": k.version, "laeuft": k.laeuft_auf, "punkt": r["punkt"], "titel": r["titel"], "ergebnis": r["ergebnis"],
-         "kette": r["kette"], "gemessen": mess, "einstellungen": {x: v for x, v in k.e.alle().items() if x != "zeitzone"},
+         "kette": [g for g in r["kette"] if g["name"] != "Urlaub"], "gemessen": mess, "einstellungen": {x: v for x, v in k.e.alle().items() if x != "zeitzone"},
          "verbindungen": [{"art": v["art"], "stand": v["stand"]["art"], "text": v["stand"]["text"]} for v in k.verb.uebersicht()["verbindungen"]], "geraete": [{"art": g["art"], "stand": g["stand"]} for g in k.verb.uebersicht()["geraete"]][:60],
          "update": {x: (k.updates.zustand().get("ergebnis") or {}).get(x) for x in ("ok", "version", "grund", "zeilen")}, "protokoll": prot}
     b = verdecke(k, b)

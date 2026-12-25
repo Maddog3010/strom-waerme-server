@@ -223,20 +223,22 @@ class Meldestelle:
     def _will(self, e: dict, art: str, stufe: int) -> bool:
         if not e["an"]:
             return False
-        return {"gefahr": stufe >= e["ab"], "wieder": stufe >= e["ab"], "nina": bool(e["nina"]), "regen": bool(e["regen"]), "ende": bool(e["ende"]), "erinnerung": bool(e["erinnern"]), "strom": bool(e["strom"]), "markise": bool(e["markise"])}.get(art, True)
+        return {"gefahr": stufe >= e["ab"], "wieder": stufe >= e["ab"], "nina": bool(e["nina"]), "regen": bool(e["regen"]), "ende": bool(e["ende"]), "erinnerung": bool(e["erinnern"]), "strom": bool(e["strom"]), "markise": bool(e["markise"]), "rollo": e["rollo"] >= 1, "rollofahrt": e["rollo"] == 2}.get(art, True)
 
     def _sende(self, art: str, stufe: int, titel: str, text: str, weil: str, jetzt: float, nr: int = 0) -> int:
         wer = [e for e in self.empfaenger() if self._will(e, art, stufe)]
         if art == "ende":                                             # nur, wer die Warnung auch bekommen hat
             da = {int(i) for m in self.sp.alle("SELECT an FROM meldung WHERE vorgang=? AND art IN ('gefahr','wieder')", nr) for i in json.loads(m["an"])}
             wer = [e for e in wer if e["id"] in da]
-        if not wer and art in ("regen", "ende", "erinnerung", "ausfall", "strom", "markise") and self.empfaenger():
+        if not wer and art == "rollofahrt":
+            return 0
+        if not wer and art in ("regen", "ende", "erinnerung", "ausfall", "strom", "markise", "rollo") and self.empfaenger():
             return 0
         leise = bool(self.k.e["m_leise"])
         an = {str(e["id"]): {"name": e["name"], "stand": "leise" if leise else "offen", "text": ""} for e in wer}
         i = self.sp.tu("INSERT INTO meldung(zeit, art, stufe, titel, text, weil, an, vorgang, leise) VALUES(?,?,?,?,?,?,?,?,?)", int(jetzt), art, stufe, titel, text, weil, json.dumps(an), nr, int(leise)).lastrowid
         self.sp.tu("DELETE FROM meldung WHERE zeit<?", int(jetzt) - 90 * 86400)
-        self.k.p.schreib("Server", "meldung", f"{'Hätte gemeldet' if leise else 'Gemeldet'}: {'Erinnerung' if art == 'erinnerung' else titel}", titel if art == "erinnerung" else weil)
+        self.k.p.schreib("Server", "meldung", f"{'Hätte gemeldet' if leise else 'Gemeldet'}: {'Erinnerung' if art == 'erinnerung' else 'Rollläden' if art.startswith('rollo') else titel}", titel if art == "erinnerung" or art.startswith("rollo") else weil)
         if not leise:
             self._los(i)
         self.k.melde("melden")
@@ -255,7 +257,7 @@ class Meldestelle:
             e, m = self.sp.eine("SELECT * FROM empfaenger WHERE id=?", eid), self.sp.eine("SELECT * FROM meldung WHERE id=?", i)
             if not e or not m:
                 return
-            await self._an_handy(e, m["titel"], m["text"], m["stufe"], m["art"], m["vorgang"], f"sw-m{i}" if m["art"] in ("erinnerung", "strom", "markise") else "")
+            await self._an_handy(e, m["titel"], m["text"], m["stufe"], m["art"], m["vorgang"], f"sw-m{i}" if m["art"] in ("erinnerung", "strom", "markise", "rollo") else "")
         except Stoerung as err:
             stand, text = "offen", str(err)
         except Exception:  # noqa: BLE001 – ein Handy darf die anderen nicht aufhalten
@@ -291,7 +293,7 @@ class Meldestelle:
                 push = {"sound": {"name": "default", "critical": 1, "volume": 1.0}, "interruption-level": "critical"}
         d["push"] = push
         if a := self.sp.wert("melden.adresse"):
-            ziel = a + {"strom": "/energie", "markise": "/markise"}.get(art, "/wetter")
+            ziel = a + {"strom": "/energie", "markise": "/markise", "rollo": "/beschattung", "rollofahrt": "/beschattung"}.get(art, "/wetter")
             d.update(url=ziel, clickAction=ziel)
         if nr and art in ("gefahr", "wieder", "nina") and ha.knoepfe:
             d["actions"] = [{"action": f"SW_OK_{nr}", "title": "Verstanden"}, {"action": "SW_STUMM", "title": "Heute stumm"}]
@@ -393,7 +395,7 @@ class Meldestelle:
         self.k.melde("melden")
         return self.sp.eine("SELECT id FROM empfaenger WHERE dienst=?", dienst)["id"] or i
 
-    FELDER = {"ab": (1, 2, 3, 4), "nina": (0, 1), "regen": (0, 1), "ende": (0, 1), "erinnern": (0, 1), "strom": (0, 1), "markise": (0, 1), "kritisch": (0, 1), "an": (0, 1)}
+    FELDER = {"ab": (1, 2, 3, 4), "nina": (0, 1), "regen": (0, 1), "ende": (0, 1), "erinnern": (0, 1), "strom": (0, 1), "markise": (0, 1), "rollo": (0, 1, 2), "kritisch": (0, 1), "an": (0, 1)}
 
     def aendere(self, eid: int, d: dict) -> None:
         if not self.sp.eine("SELECT 1 FROM empfaenger WHERE id=?", eid):

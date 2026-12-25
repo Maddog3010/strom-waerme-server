@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.1.16
+
+- Neu: Urlaub. Zwischen zwei Tagen fährt jeder Rollladen jeden Tag zu einer etwas anderen Zeit. Danach gelten von selbst wieder deine Zeiten.
+- Neu: Rollläden melden sich auf dem Handy. Etwa wenn einer nicht ankommt oder abends eine Tür noch offen steht, auf Wunsch auch bei jeder Fahrt. Du wählst es je Handy, und es kommt nur zwischen 7 und 22 Uhr.
+- Geändert: „Heute noch“ zeigt höchstens fünf Zeilen, der Rest steht im Tagesplan.
+- Geändert: Ein Ticket verrät weder deinen Urlaub noch die Namen deiner Rollläden aus Meldungen.
+
 ## 0.1.15
 
 - Neu: Hitze draußen halten. An heißen Tagen geht nur die Hausseite herunter, auf die gerade die Sonne scheint, und nur so weit, dass Licht hereinkommt. Ist die Sonne weg, öffnet der Server wieder.
