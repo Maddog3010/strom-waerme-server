@@ -1,10 +1,10 @@
 // Energie: große Verbraucher, alte Werte und die Karten für „Heute“ und das Wandtablet.
-import { Seite, html, nothing, glas, linie, weg, ruf, sag, frage } from "./basis.js";
-import { fluss, kw, kwh, euro, z } from "./energie.js";
+import { Seite, html, nothing, glas, geraeteBild, linie, weg, ruf, sag, frage } from "./basis.js";
+import { kw, kwh, euro, z } from "./energie.js";
 import type { Symbol } from "./symbole.js";
-const SONNE = "#fbbf24", AKKU = "#34d399", NETZ = "#a78bfa", EIN = "#60a5fa", GRAU = "#94a3b8", TUERKIS = "#2dd4bf", ORANGE = "#fb923c";
-const FARBEN: Record<string, string> = { auto: "#6f97e8", tropfen: "#38bdf8", schnee: "#7dd3fc", thermo: ORANGE, flamme: "#f87171", wind: "#2dd4bf", lampe: SONNE, bild: "#e879f9", stecker: "#a78bfa" };
-const symbol = (b: string, g = 40) => glas(b as Symbol, FARBEN[b] ?? NETZ, g);
+const SONNE = "#fbbf24", AKKU = "#34d399", NETZ = "#f87171", EIN = "#60a5fa", GRAU = "#94a3b8", TUERKIS = "#2dd4bf", ORANGE = "#fb923c";
+const FARBEN: Record<string, string> = { auto: "#6f97e8", tropfen: "#38bdf8", schnee: "#7dd3fc", thermo: ORANGE, flamme: "#f87171", wind: "#2dd4bf", lampe: SONNE, bild: "#e879f9", stecker: "#a78bfa" }, SONST = "#a78bfa";
+const symbol = (b: string, g = 40, name = "") => geraeteBild(name, b, g);
 const tagText = (s: number) => new Date(s * 1000).toLocaleDateString("de", { day: "numeric", month: "long", year: "numeric" });
 
 // ---------------------------------------------------------------- Wohin ging der Strom?
@@ -13,23 +13,22 @@ export function wohinKarte(w: any, admin: boolean, ohne: boolean) {
   const ganz = Math.max(w.last, w.liste.reduce((s: number, x: any) => s + x.kwh, 0)), pz = (v: number) => ganz > .01 ? Math.round(v / ganz * 100) : 0;
   const reihe = (b: unknown, n: string, v: number, u: string, f: string) => html`<div class="wohin">${b}<div class="w1"><div class="r sp"><b>${n}</b><b>${kwh(v)}</b></div><div class="spur" aria-hidden="true"><i style="width:${Math.max(ganz ? v / ganz * 100 : 0, 1)}%;background:${f}"></i></div><div class="r sp mm"><span>${u}</span><span>${pz(v)} %</span></div></div></div>`;
   return html`<section class="k"><h2>Wohin ging der Strom?</h2>${w.liste.length ? nothing : html`<p class="m">In dieser Zeit hat noch kein Verbraucher gezählt.</p>`}
-    ${w.liste.map((x: any) => reihe(symbol(x.bild, 38), x.name, x.kwh, [x.sonne ? `${x.sonne} % Sonne` : "", x.kosten != null ? `${euro(x.kosten)} fürs Netz` : ""].filter(Boolean).join(", "), FARBEN[x.bild] ?? NETZ))}
+    ${w.liste.map((x: any) => reihe(symbol(x.bild, 38, x.name), x.name, x.kwh, [x.sonne ? `${x.sonne} % Sonne` : "", x.kosten != null ? `${euro(x.kosten)} fürs Netz` : ""].filter(Boolean).join(", "), FARBEN[x.bild] ?? SONST))}
     ${w.liste.length ? reihe(glas("haus", GRAU, 38), "Rest des Hauses", w.rest, "alles ohne eigene Messung", GRAU) : nothing}${ohne && w.liste.length ? html`<p class="mm">Eingetragene Summen zählen hier nicht mit.</p>` : nothing}
     ${admin ? html`<button class="b voll" style="margin-top:12px" @click=${weg("energie/verbraucher")}>Verbraucher bearbeiten</button>` : nothing}</section>`;
 }
-export const geradeAn = (l: any) => l.an.length ? html`<section class="k"><h2>Gerade an</h2>${l.an.slice(0, 5).map((x: any) => html`<div class="z">${symbol(x.bild, 36)}<b class="w1">${x.name}</b><b>${kw(x.watt)}</b></div>`)}</section>` : nothing;
+export const geradeAn = (l: any) => l.an.length ? html`<section class="k"><h2>Gerade an</h2>${l.an.slice(0, 5).map((x: any) => html`<div class="z">${symbol(x.bild, 36, x.name)}<b class="w1">${x.name}</b><b>${kw(x.watt)}</b></div>`)}</section>` : nothing;
 
 /** Was dem Server gerade auffällt. Steht auch da, wenn kein Handy es wissen will. */
-const AUFFALL: Record<string, [Symbol, string]> = { anlage: ["sonne", ORANGE], uebrig: ["blitz", AKKU], mehr: ["haus", ORANGE], quellen: ["link", ORANGE] };
-export const auffaellig = (l: any) => l.auffaellig?.length ? html`<section class="k auffall" role="status">${l.auffaellig.map((x: any) => html`<div class="z">${glas(AUFFALL[x.art][0], AUFFALL[x.art][1], 40)}<div class="w1"><b>${x.titel}</b><span class="mm">${x.text}</span></div></div>`)}</section>` : nothing;
+const AUFFALL: Record<string, [Symbol, string]> = { anlage: ["dach", ORANGE], uebrig: ["energyMix" as Symbol, AKKU], mehr: ["haus", ORANGE], quellen: ["achtung", ORANGE] };
+export const auffaellig = (l: any) => l.auffaellig?.length ? html`<section class="k auffall" role="status">${l.auffaellig.map((x: any) => html`<div class="hz" style="--hf:${AUFFALL[x.art][1]}"><div class="r oben"><i class="hz-b">${glas(AUFFALL[x.art][0], AUFFALL[x.art][1], 40)}</i><div class="w1"><b>${x.titel}</b><span class="mm">${x.text}</span></div></div></div>`)}</section>` : nothing;
 
 // ---------------------------------------------------------------- Karten
 const heuteReihe = (l: any) => { const h = l.heute, feld = (t: string, v: string) => html`<div><b>${v}</b><span class="mm">${t}</span></div>`; return html`<div class="heutewerte">${l.hat_solar ? feld("erzeugt", kwh(h.erz)) : nothing}${feld("verbraucht", kwh(h.last))}${l.hat_solar ? feld("selbst versorgt", `${h.selbst} %`) : feld("vom Netz", kwh(h.bezug))}${h.kosten != null ? feld("fürs Netz", euro(h.kosten)) : nothing}</div>`; };
-export const energieKarte = (e: any) => e?.bereit ? html`${auffaellig(e.lage)}<a class="blank" href="/energie" @click=${weg("energie")}>${fluss(e.lage, "Energie", heuteReihe(e.lage))}</a>` : nothing;
 export function wandEnergie(e: any) {
   if (!e?.bereit) return nothing;
   const l = e.lage, j = l.jetzt, feld = (i: Symbol, f: string, w: number | null, t: string) => html`<div>${glas(i, f, 40)}<b>${w != null ? kw(w) : "–"}</b><span class="mm">${t}</span></div>`;
-  return html`<a class="k wandenergie" href="/energie" @click=${weg("energie")}><p class="satz">${l.auffaellig?.find((x: any) => x.art !== "uebrig")?.text ?? l.satz}</p><div class="vier">${l.hat_solar ? feld("sonne", j.erz ? SONNE : GRAU, j.erz, "Sonne") : nothing}${l.hat_speicher ? feld("akku", AKKU, j.akku, l.ladung != null ? `${j.akku < -30 ? "lädt, " : j.akku > 30 ? "gibt, " : ""}${l.ladung} %` : "Speicher") : nothing}${feld("haus", TUERKIS, j.last, "Haus")}${feld("link", (j.netz ?? 0) < 0 ? EIN : NETZ, j.netz, (j.netz ?? 0) < -30 ? "ins Netz" : "vom Netz")}</div>${heuteReihe(l)}</a>`;
+  return html`<a class="k wandenergie" href="/energie" @click=${weg("energie")}><p class="satz">${l.auffaellig?.find((x: any) => x.art !== "uebrig")?.text ?? l.satz}</p><div class="vier">${l.hat_solar ? feld("dach", j.erz ? SONNE : GRAU, j.erz, "Sonne") : nothing}${l.hat_speicher ? feld("akku", AKKU, j.akku, l.ladung != null ? `${j.akku < -30 ? "lädt, " : j.akku > 30 ? "gibt, " : ""}${l.ladung} %` : "Speicher") : nothing}${feld("haus", TUERKIS, j.last, "Haus")}${feld("netz", (j.netz ?? 0) < 0 ? EIN : NETZ, j.netz, (j.netz ?? 0) < -30 ? "ins Netz" : "vom Netz")}</div>${heuteReihe(l)}</a>`;
 }
 
 // ---------------------------------------------------------------- Verbraucher wählen
@@ -53,11 +52,11 @@ class VerbraucherSeite extends Seite {
     const d = this.d, q = this.q.trim().toLowerCase(), alle = d.vorschlaege.filter((x: any) => !q || `${x.name} ${x.raum} ${x.text}`.toLowerCase().includes(q)), l = q || this.mehr ? alle : alle.slice(0, 8);
     const wahl = (n: string, t: string, x: any) => html`<label class="feld">${t}<select name=${n}><option value="">keiner</option>${x.wahl[n].map(([e, name]: [string, string]) => html`<option value=${e} ?selected=${x.zuordnung[n] === e}>${name}</option>`)}</select></label>`;
     return html`<div class="schmal stapel"><p class="m" style="padding:0 6px">Wähle Geräte, die viel Strom brauchen. Der Server zählt sie einzeln und schaltet nichts.</p>
-      ${d.verbraucher.length ? html`<section class="k"><h2>Zählen mit</h2>${d.verbraucher.map((x: any) => html`<button class="z blankknopf" aria-expanded=${this.offen === x.id} @click=${() => { this.offen = this.offen === x.id ? 0 : x.id; }}>${symbol(x.bild)}<div class="w1"><b>${x.name}</b><span class="mm" style=${x.stand === "ok" ? "" : "color:var(--s2)"}>${x.stand === "ok" ? [x.watt != null ? `gerade ${kw(x.watt)}` : "", x.kwh != null ? `Zähler ${kwh(x.kwh)}` : ""].filter(Boolean).join(", ") : { weg: "Gerät fehlt, die Werte bleiben", getrennt: "Home Assistant ist getrennt", still: "gerade ohne Wert" }[x.stand as string]}</span></div><span class=${this.offen === x.id ? "auf" : "zu"}>${linie("vor", 18)}</span></button>
+      ${d.verbraucher.length ? html`<section class="k"><h2>Zählen mit</h2>${d.verbraucher.map((x: any) => html`<button class="z blankknopf" aria-expanded=${this.offen === x.id} @click=${() => { this.offen = this.offen === x.id ? 0 : x.id; }}>${symbol(x.bild, 40, x.name)}<div class="w1"><b>${x.name}</b><span class="mm" style=${x.stand === "ok" ? "" : "color:var(--s2)"}>${x.stand === "ok" ? [x.watt != null ? `gerade ${kw(x.watt)}` : "", x.kwh != null ? `Zähler ${kwh(x.kwh)}` : ""].filter(Boolean).join(", ") : { weg: "Gerät fehlt, die Werte bleiben", getrennt: "Home Assistant ist getrennt", still: "gerade ohne Wert" }[x.stand as string]}</span></div><span class=${this.offen === x.id ? "auf" : "zu"}>${linie("vor", 18)}</span></button>
         ${this.offen === x.id ? html`<form class="innen" @submit=${(e: Event) => this.speichere(e, x)}><label class="feld">Name<input name="name" required maxlength="60" .value=${x.name}></label>${wahl("leistung", "Leistung jetzt", x)}${wahl("energie", "Zählerstand", x)}<p class="mm">Mit Zählerstand gehen auch bei einer Pause des Servers keine Werte verloren.</p><div class="r um" style="margin-top:12px"><button class="b h" ?disabled=${this.tut}>Speichern</button><button type="button" class="b rot" ?disabled=${this.tut} @click=${() => this.weg(x)}>Entfernen</button></div></form>` : nothing}`)}</section>` : nothing}
       <section class="k"><h2>Aus Home Assistant</h2>${!d.ha ? html`<p class="m">Verbinde zuerst Home Assistant.</p><button class="b h voll" style="margin-top:12px" @click=${weg("verbindungen/ha")}>Home Assistant verbinden</button>` : d.ha.art !== "ok" ? html`<p class="m">${d.ha.text || "Home Assistant wird gerade verbunden."}</p>` : html`
         ${d.vorschlaege.length > 8 ? html`<input type="search" placeholder="Suchen" aria-label="Verbraucher suchen" style="width:100%;margin-bottom:6px" .value=${this.q} @input=${(e: any) => { this.q = e.target.value; }}>` : nothing}
-        ${l.map((x: any) => html`<div class="z">${symbol(x.bild)}<div class="w1"><b>${x.name}</b><span class="mm">${[x.kurz, x.raum || x.text].filter(Boolean).join(", ")}</span></div><button class="b" ?disabled=${this.tut} aria-label="${x.name} dazunehmen" @click=${() => this.dazu(x)}>Dazu</button></div>`)}
+        ${l.map((x: any) => html`<div class="z">${symbol(x.bild, 40, x.name)}<div class="w1"><b>${x.name}</b><span class="mm">${[x.kurz, x.raum || x.text].filter(Boolean).join(", ")}</span></div><button class="b" ?disabled=${this.tut} aria-label="${x.name} dazunehmen" @click=${() => this.dazu(x)}>Dazu</button></div>`)}
         ${!l.length ? html`<p class="m">${q ? "Nichts gefunden." : d.verbraucher.length ? "Kein weiteres Gerät misst Strom." : "Kein Gerät misst Strom. Es braucht einen Sensor in Watt oder kWh, zum Beispiel eine Steckdose mit Messung."}</p>` : nothing}
         ${!q && !this.mehr && alle.length > 8 ? html`<button class="b voll" style="margin-top:8px" @click=${() => { this.mehr = true; }}>Alle ${alle.length} zeigen</button>` : nothing}`}</section></div>`;
   }

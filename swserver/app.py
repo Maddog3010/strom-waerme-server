@@ -211,7 +211,7 @@ async def stand(req):
     d = {"eingerichtet": k.benutzer.eingerichtet, "wer": req["wer"], "version": k.version, "laeuft_auf": k.laeuft_auf}
     if req["wer"]:
         s = k.updates.stand()
-        d.update(update=bool(s["neu"] and not s["neu"]["uebersprungen"]), antworten=k.worker.ungelesen() if req["wer"]["rolle"] != "tablet" else 0, alarm=k.meldestelle.alarm())
+        d.update(kanal=k.e["kanal"], update=bool(s["neu"] and not s["neu"]["uebersprungen"]), antworten=k.worker.ungelesen() if req["wer"]["rolle"] != "tablet" else 0, alarm=k.meldestelle.alarm())
     return gut(**d)
 
 

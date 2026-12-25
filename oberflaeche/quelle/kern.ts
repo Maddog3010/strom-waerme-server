@@ -3,12 +3,21 @@ declare const __VERSION__: string;
 export const OBERFLAECHE = __VERSION__;
 
 export interface Wer { id: number; name: string; rolle: "admin" | "familie" | "tablet" }
-export interface Stand { eingerichtet: boolean; wer: Wer | null; version: string; laeuft_auf?: string; update?: boolean; antworten?: number; alarm?: any }
+export interface Stand { eingerichtet: boolean; wer: Wer | null; version: string; laeuft_auf?: string; update?: boolean; antworten?: number; alarm?: any; kanal?: string }
 
 // ---- Anfragen
 export class Fehler extends Error { constructor(text: string, public status: number) { super(text); } }
 let letzteAntwort = 0;
-export async function ruf<T = any>(pfad: string, d?: object, art?: string): Promise<T> {
+// Kopfleiste und Seite fragen oft zugleich dasselbe. Eine Abfrage reicht für beide, jede Änderung macht sie ungültig.
+const geteilt = new Map<string, Promise<any>>();
+export function ruf<T = any>(pfad: string, d?: object, art?: string): Promise<T> {
+  if (d || art) { geteilt.clear(); return frag<T>(pfad, d, art).finally(() => geteilt.clear()); }
+  if (!/^module\/(wetter|energie)$/.test(pfad)) return frag<T>(pfad);
+  let p = geteilt.get(pfad);
+  if (!p) { p = frag<T>(pfad); geteilt.set(pfad, p); const weg = () => setTimeout(() => { if (geteilt.get(pfad) === p) geteilt.delete(pfad); }, 700); p.then(weg, weg); }
+  return p.then((j) => ({ ...j }));
+}
+async function frag<T = any>(pfad: string, d?: object, art?: string): Promise<T> {
   const roh = d instanceof Blob;
   let a: Response;
   try {
@@ -43,7 +52,7 @@ export function verbinde() {
   ws.onmessage = (e) => {
     const d = JSON.parse(e.data);
     if (d.version && d.version !== OBERFLAECHE) dispatchEvent(new CustomEvent("sw-version", { detail: d.version }));
-    if (d.neu) dispatchEvent(new CustomEvent("sw-neu", { detail: d.neu }));
+    if (d.neu) { geteilt.clear(); dispatchEvent(new CustomEvent("sw-neu", { detail: d.neu })); }
   };
   ws.onclose = () => { if (gewollt) setTimeout(verbinde, pause = Math.min(pause * 1.7, 30000)); dispatchEvent(new Event("sw-live")); };
 }
@@ -53,7 +62,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && ge
 
 // ---- Aussehen, je Gerät gemerkt
 export const geraet = {
-  lies(k: "design" | "glas" | "bewegung") { try { return localStorage.getItem("sw." + k) ?? "auto"; } catch { return "auto"; } },
+  lies(k: "design" | "glas" | "bewegung" | "farbe") { try { return localStorage.getItem("sw." + k) ?? "auto"; } catch { return "auto"; } },
   setze(k: string, v: string) { try { localStorage.setItem("sw." + k, v); } catch { /* ohne Speicher gilt es bis zum Neuladen */ } wendeAn({ [k]: v }); },
 };
 const dunkel = matchMedia("(prefers-color-scheme: dark)");
@@ -61,11 +70,11 @@ const dunkel = matchMedia("(prefers-color-scheme: dark)");
 export const schwach = () => ((navigator as any).deviceMemory ?? 8) <= 2 || matchMedia("(prefers-reduced-transparency: reduce)").matches;
 const jetzt: Record<string, string> = {};
 export function wendeAn(neu: Record<string, string> = {}) {
-  for (const k of ["design", "glas", "bewegung"] as const) jetzt[k] = neu[k] ?? jetzt[k] ?? geraet.lies(k);
+  for (const k of ["design", "glas", "bewegung", "farbe"] as const) jetzt[k] = neu[k] ?? jetzt[k] ?? geraet.lies(k);
   const w = document.documentElement.dataset;
   w.design = jetzt.design === "auto" ? (dunkel.matches ? "dunkel" : "hell") : jetzt.design;
   w.glas = jetzt.glas === "auto" ? (schwach() ? "dicht" : "klar") : jetzt.glas;
-  w.bewegung = jetzt.bewegung;
+  w.bewegung = jetzt.bewegung; w.farbe = jetzt.farbe;
 }
 dunkel.addEventListener("change", () => wendeAn());
 
@@ -120,7 +129,7 @@ export async function messeRuckeln(sek: number, fort: (rest: number) => void) {
 }
 export function messeText() {
   const r: string[] = [];
-  for (const el of document.querySelectorAll<HTMLElement>("main *, .leiste *")) {
+  for (const el of document.querySelectorAll<HTMLElement>("main *, .leiste *, .kopf *")) {
     if (el.closest("svg,.nurlese,pre,textarea") || !el.offsetParent) continue;
     const text = [...el.childNodes].some((k) => k.nodeType === 3 && k.textContent!.trim());
     const b = el.getBoundingClientRect(), s = getComputedStyle(el);

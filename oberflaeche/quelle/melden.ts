@@ -2,14 +2,14 @@
 import { Seite, html, nothing, glas, linie, zeile, weg, schalter, auswahl, frage, ruf, sag } from "./basis.js";
 import { wann } from "./kern.js";
 import { zuHa } from "./verbindungen.js";
-import { STUFE, FARBE, meldungen } from "./wetter.js";
+import { STUFE, hausBild, meldungen } from "./wetter.js";
 import { siebenTage, uhr, zweiStunden } from "./diagramm.js";
 import { wandEnergie } from "./verbrauch.js";
 import type { Symbol } from "./symbole.js";
 const GRUEN = "#34d399", BLAU = "#60a5fa", ROT = "#f87171", GRAU = "#94a3b8", LILA = "#c084fc", TUERKIS = "#2dd4bf", GELB = "#fbbf24";
 const z = (v: number, n = 0) => v.toLocaleString("de", { maximumFractionDigits: n, minimumFractionDigits: n }).replace("-", "−");
 const EBILD: Record<string, [Symbol, string]> = { sturm: ["wind", BLAU], regen: ["regen", BLAU], frost: ["schnee", "#7dd3fc"], hitze: ["sonne", GELB] };
-const MBILD: Record<string, Symbol> = { gefahr: "wind", wieder: "uhr", nina: "schild", regen: "regen", ende: "ok", erinnerung: "uhr", ausfall: "wolke", strom: "blitz" };
+const MBILD: Record<string, Symbol> = { gefahr: "wind", wieder: "uhr", nina: "achtung", regen: "regen", ende: "ok", erinnerung: "uhr", ausfall: "wolke", strom: "energyMix" as Symbol };
 const stufen = (nie = false): [string, string][] => [...(nie ? [["0", "nie"] as [string, string]] : []), ...[1, 2, 3, 4].map((n) => [String(n), `ab Stufe ${n}`] as [string, string])];
 const zeiten = Array.from({ length: 48 }, (_, i) => { const t = `${String(i >> 1).padStart(2, "0")}:${i % 2 ? "30" : "00"}`; return [t, `${t} Uhr`] as [string, string]; });
 const mitZeit = (v: string) => zeiten.some(([a]) => a === v) ? zeiten : [...zeiten, [v, `${v} Uhr`] as [string, string]].sort();
@@ -104,7 +104,7 @@ class Melden extends Seite {
   private probealarm() {
     return html`<section class="k"><h2>Probealarm</h2><p class="m">Geht an alle Handys, die diese Stufe wollen, und ans Wandtablet. Auch im leisen Betrieb.</p>
       <div class="r" style="margin-top:10px;gap:8px">${[1, 2, 3, 4].map((n) => html`<button class="b w1" style="padding:9px 4px" aria-label="Probealarm Stufe ${n}" ?disabled=${this.tut} @click=${() => this.tue(async () => { this.probe = null; this.probe = await ruf("melden/probe", { stufe: n }); })}><i class="stufenfarbe" style="background:${STUFE[n][1]}"></i>${n}</button>`)}</div>
-      ${this.probe ? html`<div role="status" style="margin-top:6px">${this.probe.handys.map((h: any) => zeile(h.ok === false ? "blitz" : "handy", h.ok === false ? ROT : h.ok ? GRUEN : GRAU, h.name, h.ok ? "an Home Assistant übergeben" : h.text))}${zeile("tablet", this.probe.tablet ? GRUEN : GRAU, "Wandtablet", this.probe.tablet ? "zeigt die Warnung zwei Minuten lang" : "bleibt bei dieser Stufe ruhig")}${!this.probe.handys.length ? zeile("handy", GRAU, "Handys", "keines ausgewählt") : nothing}</div>` : nothing}</section>`;
+      ${this.probe ? html`<div role="status" style="margin-top:6px">${this.probe.handys.map((h: any) => zeile(h.ok === false ? "achtung" : "handy", h.ok === false ? ROT : h.ok ? GRUEN : GRAU, h.name, h.ok ? "an Home Assistant übergeben" : h.text))}${zeile("tablet", this.probe.tablet ? GRUEN : GRAU, "Wandtablet", this.probe.tablet ? "zeigt die Warnung zwei Minuten lang" : "bleibt bei dieser Stufe ruhig")}${!this.probe.handys.length ? zeile("handy", GRAU, "Handys", "keines ausgewählt") : nothing}</div>` : nothing}</section>`;
   }
 }
 customElements.define("sw-melden", Melden);
@@ -113,7 +113,7 @@ customElements.define("sw-melden", Melden);
 export function alarm(a: any, fertig: () => void) {
   const st = a.jetzt || a.stufe, j = Date.now() / 1000, t = (s: number) => `${uhr(s)} Uhr`;
   return html`<div class="alarm" role="alertdialog" aria-modal="true" aria-labelledby="al" style="--af:${STUFE[a.stufe][1]}"><div>
-    ${glas(a.nina ? "schild" : a.probe ? "ton" : "blitz", STUFE[a.stufe][1], 120)}<p class="stufe">${a.probe ? "Nur eine Probe" : a.nina ? "Bevölkerungsschutz" : `${STUFE[a.stufe][0]}, Stufe ${a.stufe}`}</p><h1 id="al" tabindex="-1">${a.titel}</h1>
+    ${glas(a.probe ? "ton" : "achtung", STUFE[a.stufe][1], 120)}<p class="stufe">${a.probe ? "Nur eine Probe" : a.nina ? "Bevölkerungsschutz" : `${STUFE[a.stufe][0]}, Stufe ${a.stufe}`}</p><h1 id="al" tabindex="-1">${a.titel}</h1>
     <p class="wann">${a.probe ? "Es besteht keine Gefahr." : a.ab > j ? `ab ${t(a.ab)}${a.bis ? ` bis ${t(a.bis)}` : ""}` : st < a.stufe ? "wird noch stärker" : a.bis ? `jetzt, bis ${t(a.bis)}` : "jetzt"}</p>
     <button class="b h" @click=${async (e: any) => { e.target.disabled = true; try { await verstanden(a.nr); fertig(); } catch (x) { sag((x as Error).message); e.target.disabled = false; } }}>Verstanden</button></div></div>`;
 }
@@ -133,11 +133,11 @@ class Wand extends Seite {
     if (!l.bereit) return html`<section class="k schmal"><h3>Noch nichts eingerichtet</h3><p class="m">Ein Admin muss zuerst das Wetter einrichten.</p></section>`;
     const w = l.werte, g = l.melden.stumm, warn = meldungen(l, true, 2);
     const feld = (i: Symbol, f: string, titel: string, wert: string) => html`<div class="r">${glas(i, f, 40)}<div><span class="mm">${titel}</span><b>${wert}</b></div></div>`;
-    return html`<div class="wand"><section class="k held"><div class="w1"><div class="r sp"><div><p class="gross">${t.toLocaleTimeString("de", { hour: "2-digit", minute: "2-digit" })}</p><p class="m">${t.toLocaleDateString("de", { weekday: "long", day: "numeric", month: "long" })}</p></div>
-          <div class="r"><div style="text-align:right"><p class="gross">${w.temp ? `${z(w.temp.wert, 1)} °C` : "–"}</p><p class="m">${l.text}</p></div>${glas(l.bild as Symbol, FARBE[l.bild] ?? BLAU, 76)}</div></div>${l.satz ? html`<p class="satz">${l.satz}</p>` : nothing}</div></section>
+    return html`<div class="wand ${l.gefahren.length + l.meldungen.length > 1 && this.d.e.bereit ? "voll" : ""}"><section class="k held">${hausBild(l, this.d.e.lage?.hat_solar ?? true)}<div class="heldtext"><div class="r uhrzeile"><div><p class="gross">${t.toLocaleTimeString("de", { hour: "2-digit", minute: "2-digit" })}</p><p class="m">${t.toLocaleDateString("de", { weekday: "long", day: "numeric", month: "long" })}</p></div>
+          <div><p class="gross">${w.temp ? `${z(w.temp.wert, 1)} °C` : "–"}</p><p class="m">${l.text}</p></div></div>${l.satz ? html`<p class="satz">${l.satz}</p>` : nothing}</div></section>
       <div class="stapel rechts">${warn === nothing ? html`<section class="k"><div class="r">${glas("ok", GRUEN, 46)}<div class="w1"><b>Keine Warnung</b><span class="mm">geprüft ${wann(Math.min(...l.quellen.map((q: any) => q.zeit)))}</span></div></div></section>` : warn}
         ${wandEnergie(this.d.e)}
-        <section class="k werte ${this.d.e.bereit ? "schmaler" : ""}">${w.boeen ? feld("wind", BLAU, "Böen", `${z(w.boeen.wert)} km/h`) : nothing}${w.feuchte ? feld("tropfen", TUERKIS, "Luftfeuchte", `${z(w.feuchte.wert)} %`) : nothing}${w.regenrate ? feld("regen", BLAU, "Regen", `${z(w.regenrate.wert, 1)} mm/h`) : nothing}${w.druck ? feld("kreis", LILA, "Luftdruck", `${z(w.druck.wert)} hPa`) : nothing}</section>
+        <section class="k werte ${this.d.e.bereit ? "schmaler" : ""}">${w.boeen ? feld("wind", BLAU, "Böen", `${z(w.boeen.wert)} km/h`) : nothing}${w.feuchte ? feld("tropfen", TUERKIS, "Luftfeuchte", `${z(w.feuchte.wert)} %`) : nothing}${w.regenrate ? feld("regen", BLAU, "Regen", `${z(w.regenrate.wert, 1)} mm/h`) : nothing}${w.druck ? feld("gauge" as Symbol, LILA, "Luftdruck", `${z(w.druck.wert)} hPa`) : nothing}</section>
         <button class="b" aria-pressed=${!!g} ?disabled=${this.tut} @click=${() => this.tue(async () => { await ruf("melden/stumm", { an: !g }); await this.lade(); }, g ? "Meldungen sind wieder an" : "Heute stumm. Unwetter kommen trotzdem.")}>${linie("ton")}${g ? "Heute stumm, wieder anschalten" : "Heute stumm"}</button></div>
       <div class="unten2">${siebenTage(l.tage.slice(0, 5))}${zweiStunden(l.regen)}</div></div>`;
   }

@@ -1,5 +1,6 @@
-// Symbole im Glas-Stil: zwei Scheiben, darauf eine weiße Linie.
-import { svg } from "lit";
+// Symbole: feine Linien für Knöpfe, bunte Bilder (hd.ts) für Karten, Listen und Leiste.
+import { html, svg } from "lit";
+import { HD, type HdName } from "./hd.js";
 
 const P = {
   hoch: "M12 19V6M6.5 11.5 12 6l5.5 5.5M5 3.5h14",
@@ -25,6 +26,7 @@ const P = {
   blitz: "M13 2.5 5.5 13.5h5L10 21.5l7.5-11h-5Z",
   akku: "M5 7.5h12.5v9H5ZM20 10.5v3M8 10.5v3M11 10.5v3",
   link: "M10 14a4 4 0 0 0 5.7.3l3-3a4 4 0 0 0-5.7-5.7L11.5 7M14 10a4 4 0 0 0-5.7-.3l-3 3A4 4 0 0 0 11 18.4L12.5 17",
+  info: "M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17M12 11v5M12 8v.2",
   kreuz: "M6 6l12 12M18 6 6 18",
   weg: "M5 7h14M9.5 7V4.5h5V7M7 7l1 13h8l1-13M10.5 10.5v6M13.5 10.5v6",
   brief: "M4 6h16v12H4ZM4.5 7l7.5 6 7.5-6",
@@ -47,19 +49,29 @@ const P = {
   kreis: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8.500a2 2 0 1 0 0 4 2 2 0 0 0 0-4",
   ton: "M4.500 9.500v5h3.500l4.500 4v-13L8 9.500ZM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11",
   euro: "M17 6.500a7 7 0 1 0 0 11M4.500 10.500h8M4.500 13.500h7",
+  dach: "M4 18 7 7h13l-3 11ZM10 7 7.500 18M15.500 7 13 18M5.500 12.500h13",
+  netz: "M9 3h6l1 6 3 12M9 3 8 9 5 21M5 8h14M7 13h10M8 9l8 6M16 9l-8 6",
+  gewitter: "M7.500 14a4.200 4.200 0 0 1-.1-8.300 5.200 5.200 0 0 1 10 1.100 3.600 3.600 0 0 1-.6 7.200M12.500 11 10 15.500h4L11.500 20",
+  achtung: "M12 4 3 20h18ZM12 10v5M12 17.500v.3",
   bild: "M4 5h16v14H4ZM4 16l5-5 4 4 2.5-2.5L20 17M15 9h.2",
 };
 export type Symbol = keyof typeof P;
-let nr = 0;
+/** Kurzname → buntes Bild. Fehlt einer hier, heißt das Bild genauso. */
+const NAME: Partial<Record<Symbol, HdName>> = { haus: "house", blitz: "bolt", zahn: "tune", link: "addon", ton: "bell", glocke: "bell", brief: "chat", person: "people", schloss: "backup", tropfen: "humidity", sonne: "sun", sonnewolke: "weather",
+  schild: "shield", uhr: "schedule", stecker: "plug", akku: "battery", auto: "car", flamme: "flame", rollo: "shutter", fenster: "window", tor: "houseGarage", lampe: "lamp", bild: "tvset", dach: "pvRoof", netz: "grid" };
+/** Nur bei diesen trägt die Farbe eine Bedeutung. Alle anderen behalten ihre eigenen Farben. */
+const FARBIG = new Set(["ok", "uhr", "kreis", "schild", "blitz", "achtung"]);
+const TON: Record<string, string> = { "#34d399": "g", "#2dd4bf": "t", "#fb923c": "o", "#60a5fa": "b", "#38bdf8": "b", "#6f97e8": "b", "#c084fc": "v", "#a78bfa": "v", "#fbbf24": "y", "#f87171": "r", "#c026d3": "p", "#f472b6": "p", "#e879f9": "p", "#7dd3fc": "c" };
+const GRAU = "#94a3b8";
 
-export function glas(n: Symbol, farbe: string, groesse = 40) {
-  const i = ++nr;
-  return svg`<svg class="gi" width=${groesse} height=${groesse} viewBox="0 0 48 48" aria-hidden="true"><defs>
-    <linearGradient id="a${i}" x1="0" y1="0" x2=".8" y2="1"><stop offset="0" stop-color=${farbe}/><stop offset="1" stop-color=${farbe} stop-opacity=".62"/></linearGradient>
-    <linearGradient id="b${i}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".55" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity=".3"/></linearGradient></defs>
-    <rect x="9" y="3" width="34" height="34" rx="11" fill="url(#a${i})"/><rect x="4" y="9" width="36" height="35" rx="12" fill=${farbe} fill-opacity=".55"/>
-    <rect x="4" y="9" width="36" height="35" rx="12" fill="url(#b${i})" stroke="#fff" stroke-opacity=".75"/>
-    <g transform="translate(9.5 14) scale(1.04)" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d=${P[n]}/></g></svg>`;
+/** Buntes Bild wie in der Integration. Grau heißt: aus oder ohne Wert. Beim Akku zeigt „stand“ den Füllstand. */
+export function glas(n: Symbol | HdName, farbe = "", groesse = 40, stand: number | null = null) {
+  const c = farbe === GRAU ? "aus" : FARBIG.has(n) ? TON[farbe] ?? "" : "", hd = NAME[n as Symbol] ?? n;
+  return html`<sw-bild class="gi" n=${hd in HD ? hd : "sensor"} g=${groesse} c=${c} l=${stand ?? ""}></sw-bild>`;
 }
+/** Haushaltsgeräte bekommen ihr eigenes Bild, nach dem Namen. */
+const GERAETE: [RegExp, HdName][] = [[/wallbox|charger|lade(station|punkt)|go-?e\b/i, "wallbox"], [/spül|spuel|dishwash/i, "dishwasher"], [/trockner|dryer/i, "dryer"], [/wasch|washing/i, "washer"], [/gefrier|freezer/i, "freezer"], [/kühl|kuehl|fridge/i, "fridge"], [/klima|air ?con/i, "aircon"], [/wärmepumpe|waermepumpe|heat ?pump/i, "heatpump"], [/boiler|warmwasser/i, "boiler"],
+  [/kaffee|coffee/i, "coffee"], [/thermomix|cookit|küchenmaschine/i, "kitchenBot"], [/fritt|airfry/i, "airfryer"], [/wasserkocher|kettle/i, "kettle"], [/herd|ofen|kochfeld|oven|stove/i, "oven"], [/pool|pumpe/i, "pool"], [/lüft|lueft|fan\b/i, "fan"], [/\btv\b|fernseh/i, "tvset"], [/\bpc\b|computer|server|monitor|\bnas\b/i, "pc"], [/e-?bike|fahrrad/i, "ebike"], [/sauger|robot/i, "robot"], [/heiz/i, "radiator"], [/licht|lampe|light/i, "lamp"]];
+export const geraeteBild = (name: string, sonst: string, groesse = 40) => glas(GERAETE.find(([m]) => m.test(name))?.[1] ?? sonst as Symbol, "", groesse);
 export const linie = (n: Symbol, groesse = 20) =>
   svg`<svg class="gi" width=${groesse} height=${groesse} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${P[n]}/></svg>`;

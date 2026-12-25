@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.1.9
+
+- Neu: Der Server sieht jetzt aus wie die Integration. Bunte Symbole, Kopfleiste, Kacheln mit farbigen Zahlen und das Haus, das zum Wetter passt.
+- Neu: Die Startseite zeigt deinen Tag auf einen Blick, mit Sonne, Verbrauch, Strompreis und Wetter. Dazu Hinweise nach Dringlichkeit und die Woche.
+- Neu: Suche. Oben oder mit Strg K findest du jede Seite und ein paar Befehle, zum Beispiel „Heute stumm“.
+- Neu: Die Glocke zeigt auf jeder Seite, was gerade wichtig ist. Daneben steht dein Profil.
+- Neu: Fünf Farbtöne unter Einstellen, Aussehen: Warm, Meer, Abend, Polar und Glut.
+- Geändert: Netzstrom ist jetzt überall rot, wie in der Integration.
+
 ## 0.1.8
 
 - Neu: Meldung, wenn die Solaranlage nichts liefert, obwohl es seit zwei Stunden hell ist.

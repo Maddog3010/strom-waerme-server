@@ -4,7 +4,8 @@ import { html, nothing, glas } from "./basis.js";
 import type { Symbol } from "./symbole.js";
 export const zahl = (v: number, n = 0) => v.toLocaleString("de", { maximumFractionDigits: n, minimumFractionDigits: n }).replace("-", "−");
 export const uhr = (s: number) => new Date(s * 1000).toLocaleTimeString("de", { hour: "2-digit", minute: "2-digit" });
-export const WFARBE: Record<string, string> = { sonne: "#fbbf24", sonnewolke: "#fbbf24", mond: "#a5b4fc", wolke: "#94a3b8", regen: "#38bdf8", schnee: "#7dd3fc", nebel: "#94a3b8", blitz: "#c084fc" };
+/** Beim Wetter heißt „blitz“ Gewitter, sonst Strom. */
+export const wbild = (b: string) => (b === "blitz" ? "gewitter" : b) as Symbol;
 
 class Stunden extends LitElement {
   static properties = { stunden: { attribute: false }, grenze: { attribute: false }, b: { state: true }, i: { state: true } };
@@ -49,6 +50,6 @@ export function zweiStunden(r: any) {
 export function siebenTage(tage: any[]) {
   if (tage.length < 2) return nothing;
   const lo = Math.min(...tage.map((t) => t.min)), hi = Math.max(...tage.map((t) => t.max)), p = (v: number) => (v - lo) / Math.max(1, hi - lo) * 100;
-  return html`<section class="k"><h2>${tage.length === 7 ? "Sieben Tage" : "Die nächsten Tage"}</h2>${tage.map((t, i) => html`<div class="z tag"><b>${i ? new Date(t.tag + "T12:00").toLocaleDateString("de", { weekday: "short" }) : "Heute"}</b>${glas(t.bild as Symbol, WFARBE[t.bild] ?? "#94a3b8", 32)}
+  return html`<section class="k"><h2>${tage.length === 7 ? "Sieben Tage" : "Die nächsten Tage"}</h2>${tage.map((t, i) => html`<div class="z tag"><b>${i ? new Date(t.tag + "T12:00").toLocaleDateString("de", { weekday: "short" }) : "Heute"}</b>${glas(wbild(t.bild), "", 34)}
       <div class="spanne"><span>${zahl(t.min)}°</span><i><u style="left:${p(t.min)}%;right:${100 - p(t.max)}%"></u></i><span>${zahl(t.max)}°</span></div><span class="mm neben">${t.regen >= .1 ? `${zahl(t.regen, 1)} mm` : "trocken"}<br>${zahl(t.boeen)} km/h</span></div>`)}</section>`;
 }

@@ -4,11 +4,11 @@ import { Seite, html, nothing, glas, linie, chip, weg, geh, ruf, frage, auswahl 
 import { wann } from "./kern.js";
 import type { Symbol } from "./symbole.js";
 const GRUEN = "#34d399", TUERKIS = "#2dd4bf", ORANGE = "#fb923c", BLAU = "#60a5fa", GELB = "#fbbf24", ROT = "#f87171", GRAU = "#94a3b8";
-const ARTFARBE: Record<string, string> = { wind: "#38bdf8", tropfen: "#38bdf8", auto: GRUEN, akku: GRUEN, blitz: ROT, sonne: GELB, flamme: ORANGE, rollo: "#a78bfa", tor: "#a78bfa", fenster: BLAU, stecker: ORANGE, lampe: GELB, kreis: TUERKIS, ton: "#c084fc", handy: GRAU, thermo: ORANGE, link: GRAU };
-const g = (b: string, n = 42) => glas(b as Symbol, ARTFARBE[b] ?? GRAU, n);
+const ARTFARBE: Record<string, string> = { wind: "#38bdf8", tropfen: "#38bdf8", auto: GRUEN, akku: GRUEN, blitz: ROT, sonne: GELB, flamme: ORANGE, rollo: "#a78bfa", tor: "#a78bfa", fenster: BLAU, stecker: ORANGE, lampe: GELB, kreis: TUERKIS, ton: "#c084fc", handy: "", thermo: ORANGE, link: "" };
+const g = (b: string, n = 42) => glas((b === "link" ? "sensor" : b) as Symbol, ARTFARBE[b] ?? "", n);
 export const stand = (s: any) => s.art === "ok" ? chip("verbunden") : s.art === "verbindet" ? chip("verbindet", GRAU) : chip("gestört", "var(--s2)");
-const WAS: Record<string, [Symbol, string, string]> = { dwd: ["wolke", "#38bdf8", "Vorhersage, Messwerte, Warnungen"], nina: ["schild", ROT, "Meldungen des Bevölkerungsschutzes"], fronius: ["sonne", GELB, "Wechselrichter und Zähler, direkt im Heimnetz"], tibber: ["euro", "#e879f9", "Strompreise für heute und morgen"] };
-const FOLGT: [string, [string, Symbol, string, string][]][] = [["Wetter", [["Ecowitt", "wind", "#38bdf8", "eigene Wetterstation"]]], ["Strom", [["go-e, KEBA", "auto", GRUEN, "Wallbox"]]], ["Haus", [["Fritzbox", "stecker", BLAU, "Heizkörper und Steckdosen"], ["MQTT", "link", GRAU, "für eigene Geräte"]]]];
+const WAS: Record<string, [Symbol, string, string]> = { dwd: ["sonnewolke", "#38bdf8", "Vorhersage, Messwerte, Warnungen"], nina: ["schild", ROT, "Meldungen des Bevölkerungsschutzes"], fronius: ["dach", GELB, "Wechselrichter und Zähler, direkt im Heimnetz"], tibber: ["euro", "#e879f9", "Strompreise für heute und morgen"] };
+const FOLGT: [string, [string, Symbol, string, string][]][] = [["Wetter", [["Ecowitt", "wind", "#38bdf8", "eigene Wetterstation"]]], ["Strom", [["go-e, KEBA", "wallbox" as Symbol, GRUEN, "Wallbox"]]], ["Haus", [["Fritzbox", "stecker", BLAU, "Heizkörper und Steckdosen"], ["MQTT", "link", BLAU, "für eigene Geräte"]]]];
 
 // Nach dem Verbinden dorthin zurück, wo jemand angefangen hat
 let dann = "";

@@ -1,33 +1,8 @@
-import { Seite, html, nothing, glas, linie, zeile, chip, weg, schalter, auswahl, frage, geh, ruf, sag } from "./basis.js";
-import { geraet, wann, dauer, mb, warte, trenne, OBERFLAECHE } from "./kern.js";
+import { Seite, html, nothing, glas, linie, zeile, chip, weg, schalter, auswahl, frage, geh, ruf, sag, abmelden } from "./basis.js";
+import { geraet, wann, dauer, mb, warte, OBERFLAECHE } from "./kern.js";
 import type { Symbol } from "./symbole.js";
-import { kopf, meldungen } from "./wetter.js";
-import { energieKarte } from "./verbrauch.js";
+import "./heute.js";
 const GRUEN = "#34d399", TUERKIS = "#2dd4bf", ORANGE = "#fb923c", BLAU = "#60a5fa", LILA = "#c084fc", GELB = "#fbbf24", ROT = "#f87171";
-
-// ---------------------------------------------------------------- Heute
-class Heute extends Seite {
-  hoert = ["updates", "sicherungen", "tickets", "verbindungen", "werte", "melden"];
-  async hole() { return { ...(await ruf("uebersicht")), w: await ruf("module/wetter"), e: await ruf("module/energie"), u: this.wer.rolle === "tablet" ? null : await ruf("updates") }; }
-  inhalt() {
-    const { u } = this.d, neu = u?.neu && !u.neu.uebersprungen ? u.neu : null, e = u?.ergebnis, zeig = e && e.zeit > u.gesehen && this.admin && (e.zurueck || !e.ok);
-    return html`<div class="g2 breit"><div class="stapel">
-      ${this.d.w.lage.bereit ? html`<a class="blank" href="/wetter" @click=${weg("wetter")}>${kopf(this.d.w.lage)}</a>${meldungen(this.d.w.lage, true)}`
-        : html`<section class="k held"><div><h3>${this.admin ? "Fang mit dem Wetter an" : "Noch nichts eingerichtet"}</h3><p class="m">${this.admin ? "Du brauchst nur deinen Ort. Dauert eine Minute." : "Ein Admin muss zuerst das Wetter einrichten."}</p>${this.admin ? html`<button class="b h" style="margin-top:12px" @click=${weg("wetter")}>Wetter einrichten</button>` : nothing}</div></section>`}
-      ${energieKarte(this.d.e)}
-      ${this.d.w.lage.bereit && this.d.schritte.length ? html`<section class="k"><h2>Erste Schritte</h2>${this.d.schritte.map((x: any) => x.fertig ? html`<div class="z">${glas("ok", GRUEN, 36)}<b class="w1 m">${x.titel}</b></div>` : html`<a class="z" href="/${x.ziel}" @click=${weg(x.ziel)}>${glas("kreis", BLAU, 36)}<div class="w1"><b>${x.titel}</b><span class="mm">${x.text}</span></div></a>`)}
-        <button class="b" style="margin-top:8px" @click=${() => this.tue(() => ruf("schritte/weg", {}).then(() => this.lade()))}>Ausblenden</button></section>` : nothing}
-      ${zeig ? html`<section class="k"><div class="r">${glas("zurueck", ORANGE, 46)}<div class="w1"><b>${e.zurueck && !e.ok ? `Zurück auf ${e.zurueck}` : e.ok ? `Wieder auf ${e.version}` : "Update nicht möglich"}</b><span class="mm">${e.grund ?? "Der Stand von vor dem Update ist wieder da."}</span></div></div>
-        <div class="r um" style="margin-top:12px"><button class="b h" @click=${() => this.tue(() => ruf("updates/gesehen", {}).then(() => this.lade()))}>Verstanden</button>${e.ok ? nothing : html`<button class="b" @click=${weg("check/server.update")}>Fehler-Check</button>`}</div></section>` : nothing}
-      ${neu ? html`<a class="k karte" href="/updates" @click=${weg("updates")}>${glas("runter", TUERKIS, 46)}<div class="w1"><b>${neu.version} ist da</b><span class="mm">${neu.hinweis || "geladen und geprüft"}</span></div></a>` : nothing}
-      ${this.stand.antworten ? html`<a class="k karte" href="/tickets" @click=${weg("tickets")}>${glas("brief", BLAU, 46)}<div class="w1"><b>Neue Antwort</b><span class="mm">auf dein Ticket</span></div></a>` : nothing}
-      </div><section class="k"><h2>Server</h2>
-        ${zeile(this.d.abstuerze ? "blitz" : "ok", this.d.abstuerze ? ORANGE : GRUEN, "Läuft", this.d.abstuerze ? `${this.d.abstuerze} Neustarts in 24 Stunden` : `${dauer(Date.now() / 1000 - this.d.seit)}, ohne Fehler`)}
-        ${zeile(neu ? "runter" : "ok", neu ? BLAU : GRUEN, neu ? "Update liegt bereit" : `Version ${this.d.version}`, neu ? `installiert ist ${this.d.version}` : u?.geprueft ? `geprüft ${wann(u.geprueft)}` : "installiert")}
-        ${zeile(this.d.sicherung ? "ok" : "uhr", this.d.sicherung ? GRUEN : GELB, "Gesichert", this.d.sicherung ? wann(this.d.sicherung) : "zum ersten Mal in der kommenden Nacht")}
-        ${zeile("akku", BLAU, "Speicher", `${mb(this.d.belegt)} belegt, ${mb(this.d.frei)} frei`)}</section></div>`;
-  }
-}
 
 // ---------------------------------------------------------------- Einstellen
 class Einstellen extends Seite {
@@ -35,7 +10,7 @@ class Einstellen extends Seite {
   async hole() { return ruf("uebersicht"); }
   private karte = (z: string, i: Symbol, f: string, t: string, u: string, neu: unknown = nothing) => html`<a class="k karte" href="/${z}" @click=${weg(z)}>${glas(i, f, 46)}<div class="w1"><b>${t}</b><span class="mm">${u}</span></div>${neu}</a>`;
   inhalt() {
-    const g = (k: "design" | "glas" | "bewegung") => (v: string) => { geraet.setze(k, v); this.requestUpdate(); }, s = this.stand;
+    const g = (k: "design" | "glas" | "bewegung" | "farbe") => (v: string) => { geraet.setze(k, v); this.requestUpdate(); }, s = this.stand;
     return html`<div class="stapel">${this.wer.rolle === "tablet" ? nothing : html`<div class="g3">
       ${this.karte("verbindungen", "link", GELB, "Verbindungen", "Home Assistant, Fronius, DWD und mehr")}
       ${this.karte("melden", "ton", "#f472b6", "Meldungen", "Handys, Wandtablet, Erinnerungen", this.d.leise ? chip("leise", GELB) : nothing)}
@@ -47,10 +22,11 @@ class Einstellen extends Seite {
       ${this.karte("protokoll", "liste", "#a78bfa", "Protokoll", "wer, wann, was")}</div>`}
       <div class="g2"><section class="k"><h2>Aussehen auf diesem Gerät</h2>
         ${auswahl("Hell oder dunkel", geraet.lies("design"), [["auto", "wie das Gerät"], ["hell", "hell"], ["dunkel", "dunkel"]], g("design"), false, true)}
+        ${auswahl("Farbton", geraet.lies("farbe"), [["auto", "Warm"], ["meer", "Meer"], ["abend", "Abend"], ["polar", "Polar"], ["glut", "Glut"]], g("farbe"))}
         ${auswahl("Karten", geraet.lies("glas"), [["auto", "automatisch"], ["klar", "durchsichtig"], ["dicht", "dicht"]], g("glas"))}
         ${schalter("Weniger Bewegung", "", geraet.lies("bewegung") === "wenig", (v) => g("bewegung")(v ? "wenig" : "auto"))}</section>
       <section class="k"><h2>Server</h2>${zeile("ok", GRUEN, "Programm", `läuft ${dauer(Date.now() / 1000 - this.d.seit)}`)}${zeile("akku", BLAU, "Speicher", `${mb(this.d.belegt)} belegt, ${mb(this.d.frei)} frei`)}
-        <div class="z">${glas("person", LILA, 36)}<div class="w1"><b>${this.wer.name}</b><span class="mm">angemeldet</span></div><button class="b" @click=${async () => { if (this.wer.rolle === "tablet" && !(await frage("Tablet trennen?", "Danach braucht es einen neuen Code vom Admin.", "Trennen", { rot: true }))) return; await ruf("abmelden", {}); trenne(); geh("heute", true); dispatchEvent(new Event("sw-abgemeldet")); }}>Abmelden</button></div></section></div></div>`;
+        <div class="z">${glas("person", LILA, 36)}<div class="w1"><b>${this.wer.name}</b><span class="mm">angemeldet</span></div><button class="b" @click=${() => abmelden(this.wer)}>Abmelden</button></div></section></div></div>`;
   }
 }
 
@@ -172,5 +148,5 @@ class Protokoll extends Seite {
       ${l.length && l.length % 50 === 0 ? html`<button class="b voll" style="margin-top:10px" @click=${() => this.tue(async () => { const m = (await ruf("protokoll?vor=" + l.at(-1).id)).eintraege; if (m.length) this.d = { eintraege: [...l, ...m] }; else sag("Das war alles"); })}>Ältere zeigen</button>` : nothing}</section>`;
   }
 }
-for (const [n, k] of Object.entries({ heute: Heute, einstellen: Einstellen, updates: Updates, benutzer: Benutzer, sicherungen: Sicherungen, protokoll: Protokoll })) customElements.define("sw-" + n, k);
+for (const [n, k] of Object.entries({ einstellen: Einstellen, updates: Updates, benutzer: Benutzer, sicherungen: Sicherungen, protokoll: Protokoll })) customElements.define("sw-" + n, k);
 export { OBERFLAECHE };

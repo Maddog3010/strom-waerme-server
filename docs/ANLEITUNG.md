@@ -75,6 +75,7 @@ curl -fsSL https://raw.githubusercontent.com/Maddog3010/strom-waerme-server/main
    - Läuft der Server dort als App, genügt ein Tipp.
    - Sonst brauchst du Adresse und Zugriffsschlüssel. Die Schritte dazu stehen auf der Seite.
 4. Auf **Heute** steht unter **Erste Schritte**, was noch fehlt.
+5. Suchst du etwas, tippe oben auf die Lupe oder drücke Strg K. Den Farbton wählst du unter **Einstellen**, **Aussehen auf diesem Gerät**.
 
 Der Server liest in Home Assistant nur. Die einzige Ausnahme sind Meldungen an die Handys, die du auswählst.
 

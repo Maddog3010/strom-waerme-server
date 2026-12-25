@@ -1,8 +1,9 @@
 import { LitElement, html, nothing, type TemplateResult } from "lit";
-import { ruf, sag, geh, type Stand, type Wer } from "./kern.js";
-import { glas, linie, type Symbol } from "./symbole.js";
+import { ruf, sag, geh, trenne, type Stand, type Wer } from "./kern.js";
+import { glas, geraeteBild, linie, type Symbol } from "./symbole.js";
 
-export { html, nothing, glas, linie, geh, ruf, sag };
+export type { TemplateResult };
+export { html, nothing, glas, geraeteBild, linie, geh, ruf, sag };
 
 /** Gemeinsame Grundlage aller Seiten: lädt Daten, hört auf Änderungen und zeigt Fehler. */
 export abstract class Seite extends LitElement {
@@ -57,4 +58,9 @@ export function frage(titel: string, text: string, knopf: string, x: { rot?: boo
     d.onclose = () => { d.remove(); ok(d.returnValue === "ja" ? feld?.value ?? "ja" : null); };
     d.showModal();
   });
+}
+
+export async function abmelden(wer: Wer) {
+  if (wer.rolle === "tablet" && !(await frage("Tablet trennen?", "Danach braucht es einen neuen Code vom Admin.", "Trennen", { rot: true }))) return;
+  await ruf("abmelden", {}); trenne(); geh("heute", true); dispatchEvent(new Event("sw-abgemeldet"));
 }

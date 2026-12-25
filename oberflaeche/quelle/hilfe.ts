@@ -3,8 +3,8 @@ import { Seite, html, nothing, glas, linie, chip, weg, frage, geh, ruf, sag } fr
 import { alsJpeg, geraet, messe, messeRuckeln, messeText, warte, wann, zeichneTippAuf } from "./kern.js";
 import type { Symbol } from "./symbole.js";
 
-const GBILD: Record<string, [Symbol, string]> = { anzeige: ["tablet", "#c084fc"], geraete: ["link", "#fbbf24"], wetter: ["wolke", "#38bdf8"], energie: ["blitz", "#fbbf24"], melden: ["ton", "#f472b6"], server: ["zahn", "#2dd4bf"] };
-const EBILD: Record<string, [Symbol, string]> = { nichts: ["ok", "#34d399"], einstellung: ["zahn", "#60a5fa"], geraet: ["stecker", "#fb923c"], programm: ["blitz", "#f87171"] };
+const GBILD: Record<string, [Symbol, string]> = { anzeige: ["tablet", "#c084fc"], geraete: ["sensor" as Symbol, "#fbbf24"], wetter: ["sonnewolke", "#38bdf8"], energie: ["energyMix" as Symbol, "#fbbf24"], melden: ["ton", "#f472b6"], server: ["zahn", "#2dd4bf"] };
+const EBILD: Record<string, [Symbol, string]> = { nichts: ["ok", "#34d399"], einstellung: ["zahn", "#60a5fa"], geraet: ["stecker", "#fb923c"], programm: ["achtung", "#f87171"] };
 let von = "heute";            // Seite, von der aus der Fehler-Check geöffnet wurde
 let letztes: any = null;      // Ergebnis bleibt beim Zurückgehen stehen
 export const merkeVon = (p: string) => { if (!/^(check|tickets|ticket)/.test(p)) von = p; };
@@ -34,7 +34,7 @@ class Check extends Seite {
       const { ergebnis: r, bericht: b } = this.erg, [i, f] = EBILD[r.ergebnis];
       return html`<div class="g2"><section class="k"><div class="r">${glas(i, f, 50)}<div><span class="mm">${r.titel}</span><h3>${r.ueberschrift}</h3></div></div><p style="margin-top:10px">${r.text}</p>
           <div class="r um" style="margin-top:14px">${r.aktion ? html`<button class="b h" @click=${() => this.tuAktion(r.aktion)}>${r.aktion.titel}</button>` : nothing}<button class="b ${r.aktion ? "" : "h"}" @click=${() => geh("tickets/neu/" + b.nummer)}>Als Ticket senden</button><button class="b" @click=${() => { letztes = this.erg = null; this.gruppe = ""; }}>Neu prüfen</button></div></section>
-        ${r.kette.length ? html`<section class="k"><h2>${r.punkt === "alles" ? "Auffällig" : "Geprüft"}</h2>${r.kette.map((g: any) => html`<div class="z">${glas(g.ok === false ? "blitz" : g.ok ? "ok" : "uhr", g.ok === false ? "#f87171" : g.ok ? "#34d399" : "#94a3b8", 34)}<div class="w1"><b>${g.name}<span class="nurlese">${g.ok === false ? " (stimmt nicht)" : g.ok ? " (in Ordnung)" : " (nicht geprüft)"}</span></b><span class="mm">${g.text}</span></div></div>`)}</section>` : nothing}
+        ${r.kette.length ? html`<section class="k"><h2>${r.punkt === "alles" ? "Auffällig" : "Geprüft"}</h2>${r.kette.map((g: any) => html`<div class="z">${glas(g.ok === false ? "achtung" : g.ok ? "ok" : "uhr", g.ok === false ? "#f87171" : g.ok ? "#34d399" : "#94a3b8", 34)}<div class="w1"><b>${g.name}<span class="nurlese">${g.ok === false ? " (stimmt nicht)" : g.ok ? " (in Ordnung)" : " (nicht geprüft)"}</span></b><span class="mm">${g.text}</span></div></div>`)}</section>` : nothing}
         <section class="k"><h2>Bericht ${b.nummer}</h2><p class="m">Er bleibt auf deinem Server, bis du ihn sendest. Namen und Adressen sind entfernt.</p>
           <div class="r um" style="margin-top:12px"><button class="b" aria-expanded=${this.zeigt} @click=${() => { this.zeigt = !this.zeigt; }}>${this.zeigt ? "Zuklappen" : "Ganz ansehen"}</button><button class="b" @click=${() => speichere(b)}>Als Datei speichern</button></div>${this.zeigt ? html`<pre style="margin-top:12px" tabindex="0">${JSON.stringify(b, null, 1)}</pre>` : nothing}</section></div>`;
     }

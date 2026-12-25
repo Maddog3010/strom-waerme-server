@@ -1,6 +1,9 @@
 import { LitElement } from "lit";
 import { html as statisch, unsafeStatic } from "lit/static-html.js";
 import { html, nothing, glas, linie, weg } from "./basis.js";
+import "./kopf.js";
+import { gruss, datumLang } from "./kopf.js";
+import type { HdName } from "./hd.js";
 import { geh, pfad, ruf, trenne, verbinde, wendeAn, type Stand } from "./kern.js";
 import { merkeVon, messung } from "./hilfe.js";
 import "./seiten.js";
@@ -12,7 +15,11 @@ import "./tor.js";
 import type { Symbol } from "./symbole.js";
 
 const TITEL: Record<string, string> = { heute: "Heute", energie: "Energie", wetter: "Wetter", melden: "Meldungen", verbindungen: "Verbindungen", geraet: "Gerät", protokoll: "Protokoll", einstellen: "Einstellen", updates: "Update-Center", check: "Fehler-Check", tickets: "Tickets", benutzer: "Benutzer", sicherungen: "Sicherungen" };
-const NAV: [string, string, Symbol, string, string][] = [["heute", "Heute", "haus", "#6f97e8", ""], ["energie", "Energie", "blitz", "#fbbf24", ""], ["wetter", "Wetter", "wind", "#38bdf8", ""], ["protokoll", "Protokoll", "liste", "#94a3b8", "nurgross"], ["einstellen", "Einstellen", "zahn", "#2dd4bf", ""]];
+type Bild = Symbol | HdName;
+// Oben die Module, unten alles für den Server. Am Handy steht nur, was keinen Zusatz hat.
+const NAV: [string, string, Bild, string][] = [["heute", "Heute", "haus", ""], ["energie", "Energie", "energyMix", "modul"], ["wetter", "Wetter", "sonnewolke", "modul"], ["melden", "Meldungen", "ton", "nurgross"], ["check", "Fehler-Check", "lupe", "nurgross"], ["protokoll", "Protokoll", "liste", "nurgross"], ["einstellen", "Einstellen", "zahn", ""]];
+const BILD: Record<string, [Bild, string]> = { heute: ["haus", ""], energie: ["energyMix", "Sonne, Speicher, Haus und Netz"], wetter: ["sonnewolke", "Warnungen, Vorhersage und Regenradar"], melden: ["ton", "Handys, Wandtablet, Erinnerungen"], verbindungen: ["link", "Home Assistant und Dienste"], geraet: ["sensor", "Sensoren und Verwendung"], protokoll: ["liste", "Wer, wann, was"], einstellen: ["zahn", "Alles für deinen Server"], updates: ["runter", "Version und Kanal"], check: ["lupe", "Prüft und erklärt"], tickets: ["brief", "Anonym fragen und melden"], benutzer: ["person", "Admin, Familie, Tablet"], sicherungen: ["schloss", "Jede Nacht von selbst"] };
+let schmaleLeiste = false; try { schmaleLeiste = localStorage.getItem("sw.leiste") === "klein"; } catch { /* ohne Speicher bleibt sie breit */ }
 // Unterseiten: Titel und wohin „Zurück“ führt
 const UNTER: Record<string, [string, string]> = { "verbindungen/ha": ["Home Assistant", "verbindungen"], "verbindungen/geraete": ["Geräte auswählen", "verbindungen"], "verbindungen/dienst": ["Dienst verbinden", "verbindungen"], "verbindungen/ort": ["Dein Ort", "verbindungen"],
   "energie/plaetze": ["Quellen", "energie"], "energie/platz": ["Platz", "energie/plaetze"], "energie/alle": ["Gerät auswählen", "energie/plaetze"],
@@ -54,15 +61,17 @@ class App extends LitElement {
     let [seite, ...rest] = this.weg.split("/");
     if (!TITEL[seite] || (s.wer.rolle === "tablet" && !["heute", "energie", "wetter", "einstellen"].includes(seite)) || (seite === "sicherungen" && s.wer.rolle !== "admin")) seite = "heute";
     if (["wetter", "energie"].includes(seite) && rest.length && s.wer.rolle !== "admin") rest = [];
-    const nav = NAV.some((n) => n[0] === seite) && seite !== "protokoll" ? seite : "einstellen", teil = decodeURIComponent(rest.join("/"));
+    const klein = ["melden", "check", "protokoll"], teil = decodeURIComponent(rest.join("/")), tablet = s.wer.rolle === "tablet";
+    const nav = seite === "tickets" ? "check" : NAV.some((n) => n[0] === seite) ? seite : "einstellen";
     const unter = !["heute", "energie", "wetter", "einstellen"].includes(seite) || !!rest.length, hier = UNTER[`${seite}/${rest[0]}`], wand = seite === "heute" && s.wer.rolle === "tablet", tag = unsafeStatic(wand ? "sw-wand" : "sw-" + seite);
     const ruf = s.wer.rolle === "tablet" ? s.alarm : null;
     const titel = hier?.[0] ?? (seite === "tickets" ? (rest[0] ? "Ticket" : "Meine Tickets") : TITEL[seite]);
     document.title = `${titel} · Strom & Wärme`;
-    return html`<div class="zimmer"></div><div class="app ${wand ? "an-der-wand" : ""}" ?inert=${!!ruf}><nav class="k leiste" aria-label="Hauptmenü"><img src="/logo.svg" alt="">${NAV.filter((n) => n[0] !== "protokoll" || s.wer!.rolle !== "tablet").map(([z, t, i, f, k]) => {
-        const an = seite === "protokoll" ? z === "protokoll" : z === nav;
-        return html`<a href="/${z === "heute" ? "" : z}" class="${k} ${z === "einstellen" && (s.update || s.antworten) ? "punkt" : ""}" aria-current=${an ? "page" : nothing} @click=${weg(z)}>${glas(i, f, 32)}${t}</a>`; })}</nav>
-      <header class="kopf">${unter ? html`<button class="b rund" aria-label="Zurück" @click=${() => geh(hier?.[1] ?? (seite === "geraet" ? "verbindungen" : rest[0] ? seite : "einstellen"))}>${linie("zurueck")}</button>` : nothing}<h1 tabindex="-1">${titel}</h1></header>
+    const punkt = (z: string) => z === "einstellen" && s.update ? "neu" : z === "check" && s.antworten ? "neu" : "";
+    return html`<div class="zimmer"></div><div class="app ${wand ? "an-der-wand" : ""} ${schmaleLeiste ? "schmaleleiste" : ""}" ?inert=${!!ruf}><nav class="k leiste" aria-label="Hauptmenü"><a class="logo nurgross" href="/updates" title="Strom & Wärme ${s.version}" aria-label="Strom & Wärme, Version ${s.version}" @click=${weg(tablet ? "einstellen" : "updates")}><img src="/logo.svg" alt="">${s.kanal === "beta" ? html`<i>B</i>` : nothing}</a>
+      ${NAV.filter((n) => !tablet || !klein.includes(n[0])).map(([z, t, i, k], n, alle) => html`${k === "modul" && alle[n - 1][3] !== "modul" ? html`<hr class="nurgross"><small class="nurgross">MODULE</small>` : k !== "modul" && alle[n - 1]?.[3] === "modul" ? html`<span class="luft nurgross"></span>` : nothing}<a href="/${z === "heute" ? "" : z}" class="${k} ${z === "einstellen" && klein.includes(seite) ? "auchhier" : ""}" title=${t} aria-current=${z === nav ? "page" : nothing} @click=${weg(z)}>${glas(i, "", 32)}<span>${t}</span>${punkt(z) ? html`<em aria-label="Neues"></em>` : nothing}</a>`)}
+      <button class="zuklappen nurgross" aria-label=${schmaleLeiste ? "Leiste ausklappen" : "Leiste einklappen"} @click=${() => { schmaleLeiste = !schmaleLeiste; try { localStorage.setItem("sw.leiste", schmaleLeiste ? "klein" : "breit"); } catch { /* gilt bis zum Neuladen */ } this.requestUpdate(); }}>${linie("vor", 18)}</button></nav>
+      ${wand ? nothing : html`<sw-kopf .stand=${s} titel=${titel} unter=${seite === "heute" ? `${gruss()}, ${s.wer.name} · ${datumLang()}` : hier ? TITEL[seite] : BILD[seite][1]} .symbol=${BILD[seite][0]} .oben=${klein.includes(seite) && !rest.length} .zurueck=${unter ? () => geh(hier?.[1] ?? (seite === "geraet" ? "verbindungen" : rest[0] ? seite : "einstellen")) : null}></sw-kopf>`}
       <main>${statisch`<${tag} .stand=${s} .teil=${teil}></${tag}>`}
         ${s.wer.rolle !== "tablet" && !["check", "tickets"].includes(seite) ? html`<p class="fussnote"><button class="b" @click=${weg("check")}>Stimmt etwas nicht?</button></p>` : nothing}</main></div>
       ${ruf ? alarm(ruf, () => this.hole()) : nothing}
