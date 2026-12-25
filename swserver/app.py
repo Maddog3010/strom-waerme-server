@@ -653,7 +653,8 @@ async def beschattung_waehlen(req):
 @r.get("/api/beschattung/kontakte")
 @admin
 async def beschattung_kontakte(req):
-    return gut(liste=req.app[K].rollos.kontakte())
+    ro = req.app[K].rollos
+    return gut(liste=ro.kontakte(), fuehler=ro.hitze.fuehler())
 
 
 @r.put("/api/beschattung/haus")
@@ -668,6 +669,15 @@ async def beschattung_haus(req):
 async def beschattung_zeiten(req):
     k = req.app[K]
     k.rollos.zeiten.setze(await daten(req), req["wer"]["name"])
+    k.melde("rollo")
+    return gut()
+
+
+@r.put("/api/beschattung/hitze")
+@admin
+async def beschattung_hitze(req):
+    k = req.app[K]
+    k.rollos.hitze.setze(await daten(req), req["wer"]["name"])
     k.melde("rollo")
     return gut()
 

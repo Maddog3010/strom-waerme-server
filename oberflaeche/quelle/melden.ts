@@ -133,7 +133,7 @@ class Wand extends Seite {
   inhalt() {
     const l = this.d.lage, t = this.jetzt;
     if (!l.bereit) return html`<section class="k schmal"><h3>Noch nichts eingerichtet</h3><p class="m">Ein Admin muss zuerst das Wetter einrichten.</p></section>`;
-    const w = l.werte, g = l.melden.stumm, warn = meldungen(l, true, 2);
+    const w = l.werte, g = l.melden.stumm, eng = this.d.e.bereit && this.d.m.bereit && this.d.ro.liste.some((r: any) => r.probe) && innerHeight < 900, warn = meldungen(l, true, eng ? 1 : 2);
     const feld = (i: Symbol, f: string, titel: string, wert: string) => html`<div class="r">${glas(i, f, 40)}<div><span class="mm">${titel}</span><b>${wert}</b></div></div>`;
     return html`<div class="wand ${l.gefahren.length + l.meldungen.length > (this.d.m.bereit || this.d.ro.liste.length ? 0 : 1) && this.d.e.bereit ? "voll" : ""} ${this.d.ro.liste.some((r: any) => r.probe) && this.d.e.bereit ? (this.d.m.bereit ? "sehrvoll" : "voll") : ""}"><section class="k held">${hausBild(l, this.d.e.lage?.hat_solar ?? true)}<div class="heldtext"><div class="r uhrzeile"><div><p class="gross">${t.toLocaleTimeString("de", { hour: "2-digit", minute: "2-digit" })}</p><p class="m">${t.toLocaleDateString("de", { weekday: "long", day: "numeric", month: "long" })}</p></div>
           <div><p class="gross">${w.temp ? `${z(w.temp.wert, 1)} °C` : "–"}</p><p class="m">${l.text}</p></div></div>${l.satz ? html`<p class="satz">${l.satz}</p>` : nothing}</div></section>

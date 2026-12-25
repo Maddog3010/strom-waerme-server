@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.1.15
+
+- Neu: Hitze draußen halten. An heißen Tagen geht nur die Hausseite herunter, auf die gerade die Sonne scheint, und nur so weit, dass Licht hereinkommt. Ist die Sonne weg, öffnet der Server wieder.
+- Neu: Rückblick vor dem Einschalten. Der Server schreibt an heißen Tagen auf, was er getan hätte, ohne etwas zu bewegen. Ein berechneter Julitag zeigt dir schon im Winter, wann welche Seite dran wäre.
+- Neu: Sonnenwärme nutzen. An kalten, sonnigen Tagen öffnet er auf der Sonnenseite, was noch unten ist. Auf Wunsch schließt er bei Kälte abends früher.
+- Neu: Raumtemperatur je Rollladen. Ist der Raum noch kühl, bleibt er trotz Sonne offen.
+- Neu: Der Punkt „Bei Hitze schließt er nicht“ im Fehler-Check.
+
 ## 0.1.14
 
 - Neu: Morgens und abends. Der Server öffnet deine Rollläden, wenn es hell wird, und schließt sie, wenn es dunkel wird, oder zu festen Uhrzeiten. Du setzt Grenzen, für Wochenende und Feiertage eigene. Du schaltest es selbst ein.

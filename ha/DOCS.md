@@ -20,7 +20,7 @@ Unter „Quellen“ wählst du auch große Verbraucher und übernimmst die alten
 
 Tippe in der Leiste auf „Beschattung“ und wähle deine Rollläden aus Home Assistant. Bei der Fahrprobe fährt der Server jeden kurz an, und du tippst an, was falsch herum lief. Wähle danach bei jedem die Seite des Hauses. Unter „Fassade“ siehst du dann, wann die Sonne hereinscheint.
 
-Von selbst fährt der Server Rollläden morgens und abends und bei Sturm, beides erst, wenn du es einschaltest. Türen und Fenster mit Kontakt bleiben offen, solange sie offen stehen.
+Von selbst fährt der Server Rollläden morgens und abends, bei Hitze und Kälte und bei Sturm, alles erst, wenn du es einschaltest. Türen und Fenster mit Kontakt bleiben offen, solange sie offen stehen.
 
 ## Markise
 

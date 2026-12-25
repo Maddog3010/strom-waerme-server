@@ -498,7 +498,7 @@ class Markise:
                         r[-1][1] = t + 300
                     else:
                         r.append([t, t + 300])
-            if len(self._bogen) > 12:
+            if len(self._bogen) > 60:
                 self._bogen.clear()
             self._bogen[n] = r
         return self._bogen[n]
@@ -682,7 +682,7 @@ class Markise:
             return "Sie ist draußen", "Gerade steht nichts an."
         wann = self._uhr(n["los"], jetzt) if schuetzt else self._uhr(n["ab"], jetzt)
         warum = {"abend": "Dann geht die Sonne unter", "regen": "Dann kommt Regen", "sonne": "Dann ist die Sonne weg von der Terrasse"}.get(n["art"]) or f"Ab {self._uhr(n['ab'], jetzt)}: {n['was']}"
-        return (f"Draußen bis {wann}", f"{warum}. Der Server fährt sie dann ein.") if schuetzt else ("Sie ist draußen", f"{warum}. Fahre sie bitte vorher ein.")
+        return (f"Draußen bis {wann}", f"{warum}. Der Server fährt sie dann ein.") if schuetzt else ("Sie ist draußen", f"Ab {self._uhr(n['ab'], jetzt)}: {n['was']}. Fahre sie bitte vorher ein.")
 
     def lage(self) -> dict:
         jetzt = time.time()

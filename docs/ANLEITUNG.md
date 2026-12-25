@@ -152,6 +152,8 @@ Der Server zählt wie am Fenster: 0 % ist offen, 100 % ist zu. Home Assistant z�
 
 Fährst du selbst, lässt der Server diesen Rollladen bis 5 Uhr am nächsten Morgen in Ruhe, auch abends. **Wieder nach Plan fahren** gibt ihn früher zurück. Eine Tür ohne Kontakt schließt er abends nicht.
 
+**Hitze und Wärme:** Schalte zuerst den Hitzeschutz in Home Assistant oder in der Integration ab. Unter **Automatik**, **Hitze draußen halten** siehst du, wie ein klarer Julitag liefe, und an heißen Tagen, was der Server getan hätte. Passt es, schaltest du es ein. Er schließt ab 25 °C Tageshöchstwert nur die Sonnenseite, ohne eigene Wahl bis 70 %. Dafür muss der Antrieb Zwischenstellungen kennen und die Hausseite gewählt sein. **Sonnenwärme hereinlassen** öffnet an kalten, sonnigen Tagen, was auf der Sonnenseite noch unten ist.
+
 **Automatik bei Sturm:** Sie wirkt nur, wenn „Bei Sturm nie halb“ an ist. Er fährt dann ganz auf oder ganz zu, was näher liegt. Bei offenem Fenster fährt er immer auf. Unter 4 °C nach Regen oder Schnee bewegt er nichts von selbst.
 
 Offene Türen und Fenster mit Kontakt lässt „Alle runter“ aus, Türen ohne Kontakt auch. Einzeln kannst du sie trotzdem fahren.

@@ -15,6 +15,8 @@ const SEITEN: Treffer[] = [
   { t: "Fassade und Sonnenbahn", u: "Beschattung", w: "sonne süden westen osten haus 3d wann scheint", b: "sonne", ziel: "beschattung/fassade" },
   { t: "Tagesplan der Rollläden", u: "Beschattung", w: "heute noch wann öffnet schließt", b: "uhr", ziel: "beschattung/tagesplan" },
   { t: "Morgens und abends", u: "Beschattung", w: "zeiten uhrzeit dämmerung hell dunkel feiertag wochenende ausnahme automatisch", b: "uhr", ziel: "beschattung/zeiten", wer: "admin" },
+  { t: "Hitze draußen halten", u: "Beschattung", w: "hitzeschutz sommer heiß kühl sonne schatten automatisch", b: "sonne", ziel: "beschattung/hitze", wer: "admin" },
+  { t: "Sonnenwärme nutzen", u: "Beschattung", w: "winter kalt heizen sonne öffnen", b: "flamme", ziel: "beschattung/hitze", wer: "admin" },
   { t: "Schutz bei Sturm", u: "Beschattung", w: "automatik wind rollladen regeln", b: "wind", ziel: "beschattung/automatik" },
   { t: "Rollläden auswählen", u: "Beschattung", w: "hinzufügen neu entfernen antrieb", b: "zahn", ziel: "beschattung/wahl", wer: "admin" },
   { t: "Fahrprobe der Rollläden", u: "Beschattung", w: "richtung falsch herum", b: "rollo", ziel: "beschattung/probe", wer: "admin" },

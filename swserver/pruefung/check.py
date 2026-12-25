@@ -579,6 +579,30 @@ async def _(k, m):
     return r
 
 
+@punkt("rollo.hitze", "Bei Hitze schließt er nicht", "Temperatur, Sonne, Hausseite, Tür, Hand")
+async def _(k, m):
+    if not (l := k.rollos.alle()):
+        return [Glied("Einrichtung", "Es ist noch kein Rollladen ausgewählt", False, "einstellung", "Wähle zuerst deine Rollläden aus.", ZU_SCHATTEN)]
+    ro, jetzt, zu = k.rollos, time.time(), {"titel": "Zu Hitze und Wärme", "ziel": "beschattung/hitze"}
+    h, haus, u = ro.hitze.lies(), ro.haus(), k.markise.umwelt(jetzt)
+    hoch, sturm = ro.hitze.hoechst(u, jetzt), ro.sturm(u, jetzt, haus["ab"])
+    r = [Glied("Hitzeschutz", "ist an" if h["an"] else "ist aus", h["an"], "einstellung", "Er schreibt bisher nur auf, was er tun würde. Schalte ihn ein, wenn es passt.", zu), *_ha(k),
+         Glied("Ort", "ist bekannt" if k.verb.ort else "fehlt", bool(k.verb.ort), "einstellung", "Ohne deinen Ort weiß der Server nicht, wo die Sonne steht.", {"titel": "Zum Ort", "ziel": "verbindungen/ort"}),
+         Glied("Heute", "Die Temperatur fehlt gerade" if hoch is None else f"höchstens {hoch:.0f} °C, er schließt ab {h['ab']} °C", None if hoch is None or hoch < h["ab"] else True)]
+    for n, x in enumerate(l, 1):
+        t, s = f"Rollladen {n}: " if len(l) > 1 else "", ro.stand(x)
+        if not x["auf"]:
+            r.append(Glied(t + "Fahrprobe", "fehlt noch", False, "einstellung", "Ohne Fahrprobe fährt der Server nichts.", {"titel": "Zur Fahrprobe", "ziel": "beschattung/probe"}))
+        elif g := ro.hitze.immer(x, s):
+            r.append(Glied(t + "Einstellung", g, None if not x["hitze"] else False, "einstellung", "So kann er hier keine Hitze draußen halten.", {"titel": "Zum Rollladen", "ziel": f"beschattung/r/{x['id']}"}))
+        elif ro.hand_bis(x["id"], jetzt):
+            r.append(Glied(t + "Von Hand", "Jemand hat selbst gefahren. Bis morgen früh lässt der Server ihn in Ruhe", None))
+        elif hoch is not None and hoch >= h["ab"]:
+            g = ro.hitze.hindernis(x, s, u, jetzt, h, haus, sturm, not h["an"])
+            r.append(Glied(t + "Gerade", g or "nichts spricht dagegen", None if g else True))
+    return r
+
+
 # ---------------------------------------------------------------- Meldungen. Namen von Handys stehen hier nie.
 ZU_MELDEN = {"titel": "Zu den Meldungen", "ziel": "melden"}
 

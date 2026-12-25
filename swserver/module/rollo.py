@@ -1,7 +1,7 @@
 """Rollläden: auswählen, prüfen, fahren und bei Sturm schützen. Dazu die Seiten des Hauses und wann dort die Sonne scheint.
 
 Die Stellung zählt wie am Fenster: 0 ist ganz offen, 100 ganz zu. Home Assistant zählt andersherum.
-Von selbst fährt der Server hier bei Sturm und morgens und abends, beides nur, wenn ein Admin es eingeschaltet hat. Im Zweifel bleibt eine Tür offen.
+Von selbst fährt der Server hier bei Sturm, morgens und abends und bei Sonne, alles nur, wenn ein Admin es eingeschaltet hat. Im Zweifel bleibt eine Tür offen.
 """
 from __future__ import annotations
 
@@ -15,11 +15,12 @@ import time
 from ..verbindungen import arten
 from ..verbindungen.dienst import Stoerung
 from . import gefahren as gf
-from .markise import HALT, NOCHMAL, OHNE_MELDUNG, OHNE_WINDMESSER, PLAETZE, PRUEFEN, SPAETESTENS, STELLUNG, VORLAUF
+from .hitze import KUEHL, Hitze
+from .markise import HALT, KLAR, NOCHMAL, OHNE_MELDUNG, OHNE_WINDMESSER, PLAETZE, PRUEFEN, SPAETESTENS, STELLUNG, VORLAUF
 from .zeiten import Zeiten
 
 LOG = logging.getLogger("stromwaerme.rollo")
-VORGABE = {"seite": -1, "etage": 0, "tuer": False, "art": "rollladen", "grenze": 0, "schatten": 70, "kontakt": None, "auf": "", "um": False, "morgens": "", "morgens_frei": "", "abends": ""}
+VORGABE = {"seite": -1, "etage": 0, "tuer": False, "art": "rollladen", "grenze": 0, "schatten": 70, "kontakt": None, "auf": "", "um": False, "morgens": "", "morgens_frei": "", "abends": "", "hitze": True, "waerme": True, "raum_t": None}
 SEITEN = (90, 180, 270, 0)                                                    # Ost, Süd, West, Nord
 GRENZEN = {"rollladen": 0, "jalousie": 45, "stoff": 38}                       # nur was im Wind hängt, bekommt eine eigene Grenze in km/h
 STURM_AB, HALB = 62, (6, 94)                                                  # Windstärke 8. Zwischen diesen Stellungen hängt ein Rollladen halb
@@ -42,7 +43,7 @@ class Rollos:
         self.fertig: dict[int, float] = {}
         self.sperre: dict[int, float] = {}
         self.zu_seit: dict[int, float] = {}
-        self.zeiten = Zeiten(k)
+        self.zeiten, self.hitze = Zeiten(k), Hitze(k)
         self.reihe = 0                                                        # steigt mit jedem Befehl an alle, damit ein neuer den alten ablöst
 
     @staticmethod
@@ -111,11 +112,12 @@ class Rollos:
         self.auftrag.pop(i, None)
         self.sp.tu("DELETE FROM rollo WHERE id=?", i)
         self.sp.tu("DELETE FROM fahrt WHERE platz=?", f"r{i}")
-        for n in ("stand", "trotz", "probe", "hand", "plan", "wartet"):
+        self.sp.tu("DELETE FROM probelauf WHERE platz=?", f"r{i}")
+        for n in ("stand", "trotz", "probe", "hand", "plan", "wartet", "schatten", "lauf"):
             self.sp.tu("DELETE FROM einstellung WHERE name=?", f"rollo.{n}.{i}")
         self.k.p.schreib(wer, "rollo", "Rollladen abgewählt", r["name"])
         gebraucht = self.sp.eine("SELECT 1 FROM platz WHERE geraet=? UNION SELECT 1 FROM rollo WHERE geraet=? UNION SELECT 1 FROM verbraucher WHERE geraet=?", r["geraet"], r["geraet"], r["geraet"])
-        if not gebraucht and not any((x["kontakt"] or {}).get("fremd") == r["fremd"] for x in self.alle()):
+        if not gebraucht and not any((x[n] or {}).get("fremd") == r["fremd"] for x in self.alle() for n in ("kontakt", "raum_t")):
             self.k.verb.lass(r["geraet"], wer)
 
     def kontakte(self) -> list[dict]:
@@ -128,7 +130,7 @@ class Rollos:
     # ---- Einstellungen
     def setze(self, i: int, d: dict, wer: str) -> None:
         r, neu = self.einer(i), {}
-        for n, werte in (("seite", (*SEITEN, -1)), ("etage", (0, 1)), ("art", tuple(GRENZEN)), ("schatten", range(40, 96, 5)), ("tuer", (True, False))):
+        for n, werte in (("seite", (*SEITEN, -1)), ("etage", (0, 1)), ("art", tuple(GRENZEN)), ("schatten", range(40, 96, 5)), ("tuer", (True, False)), ("hitze", (True, False)), ("waerme", (True, False))):
             if n in d:
                 if type(d[n]) is not type(werte[0]) or d[n] not in werte:
                     raise Stoerung("Diese Einstellung geht nicht.")
@@ -147,6 +149,14 @@ class Rollos:
                 self.k.verb.nimm(x["fremd"], wer)
                 x = {"fremd": x["fremd"], "e": x["e"]}
             neu["kontakt"] = x
+        if "raum_t" in d:
+            x = d["raum_t"]
+            if x is not None:
+                if not isinstance(x, dict) or not any((y["fremd"], y["e"]) == (x.get("fremd"), x.get("e")) for y in self.hitze.fuehler()):
+                    raise Stoerung("Diesen Fühler gibt es in Home Assistant nicht.")
+                self.k.verb.nimm(x["fremd"], wer)
+                x = {"fremd": x["fremd"], "e": x["e"]}
+            neu["raum_t"] = x
         for n in ("morgens", "morgens_frei", "abends"):
             if n in d:
                 if not Zeiten.pruefe(d[n]):
@@ -450,6 +460,9 @@ class Rollos:
         ra = u["radar"]
         if (u["nass"] or (ra and ra["art"] == "jetzt") or any((x["regen"] or 0) >= .1 for x in u["stunden"] if x["zeit"] - 3600 <= jetzt)) and jetzt - (self.sp.wert("rollo.nass") or 0) > 600:
             self.sp.setze("rollo.nass", int(jetzt))
+        hz = self.hitze.lies()
+        t = self.temp(u)
+        self.zeiten.kalt = hz["daemmerung"] and t is not None and t <= KUEHL + (1 if self.zeiten.kalt else 0)
         frost, sturm, zeiten, dran = self.frost(u, jetzt), self.sturm(u, jetzt, h["ab"]), self.zeiten.lies()["an"], []
         for r in l:
             if not r["auf"]:
@@ -460,13 +473,44 @@ class Rollos:
             self._hand(r, s, sturm, jetzt)
             if h["sturm"] and not frost:
                 self._schuetze(r, s, sturm, u, jetzt)
-            if zeiten and (x := self._zur_zeit(r, s, frost, u, jetzt)):
+            x = self._zur_zeit(r, s, frost, sturm, u, jetzt, hz, h) if zeiten else None
+            if x := x or self._zur_sonne(r, s, frost, sturm, u, jetzt, hz, h):
                 dran.append(x)
-        if dran:
-            self.reihe += 1
+        if dran:                                                              # ein Befehl von Hand löst die Reihe ab, eine zweite Regel nicht
             self.k.starte(self._nacheinander(dran, "Server", self.reihe))
 
-    def _zur_zeit(self, r: dict, s: dict, frost: str, u: dict, jetzt: float) -> tuple | None:
+    def _zur_sonne(self, r: dict, s: dict, frost: str, sturm: str, u: dict, jetzt: float, hz: dict, haus: dict) -> tuple | None:
+        """Bei Hitze herunter, wo die Sonne scheint, und danach wieder hoch. Bei Kälte auf, damit sie wärmt."""
+        i = r["id"]
+        if not hz["an"]:
+            self.hitze.schreibe(r, s, u, jetzt, hz, haus, sturm)
+        w = self.sp.wert(f"rollo.schatten.{i}")
+        if not s["da"] or s["faehrt"] or i in self.auftrag or jetzt < self.sperre.get(i, 0):
+            return None
+        if w and (self.hand_bis(i, jetzt) or not hz["an"] or (s["pos"] is not None and abs(s["pos"] - w["ziel"]) > 8)):
+            self.sp.setze(f"rollo.schatten.{i}", None)                         # jemand anderes hat ihn bewegt, dann gehört er ihm
+            w = None
+        if self.hand_bis(i, jetzt):
+            return None
+        pos = s["pos"] if s["pos"] is not None else 100 if s["zu"] else 0
+        if hz["an"] and (w or pos < r["schatten"] - 5):
+            ziel, warum = self.hitze.wunsch(r, s, u, jetzt, hz, haus, sturm, bool(w), False)
+            if w and ziel == 0:
+                self.sp.setze(f"rollo.schatten.{i}", None)
+                if any(x["art"] == "abends" and x["zeit"] - jetzt < 2700 for x in self.zeiten.kommt(r, jetzt)):
+                    return None                                                # gleich geht er ohnehin zu
+                ziel = w["vorher"]
+            if ziel is not None:
+                self.sperre[i] = jetzt + 60
+                if not w:
+                    self.sp.setze(f"rollo.schatten.{i}", {"ziel": ziel, "vorher": pos, "seit": int(jetzt)})
+                return i, ziel, warum, "hitze", None
+        if hz["waerme"] and pos > 5 and not w and (g := self.hitze.waermt(r, s, u, jetzt, hz, haus, frost)):
+            self.sperre[i] = jetzt + 60
+            return i, 0, g, "waerme", None
+        return None
+
+    def _zur_zeit(self, r: dict, s: dict, frost: str, sturm: str, u: dict, jetzt: float, hz: dict, haus: dict) -> tuple | None:
         """Ist es morgens oder abends so weit? Steht etwas im Weg, wartet er und sagt, worauf."""
         i = r["id"]
         if self.offen(r):
@@ -489,6 +533,9 @@ class Rollos:
                 self.k.melde("rollo")
             return None
         self.sperre[i] = jetzt + 60                                            # bis er an der Reihe war
+        if x["art"] == "morgens" and hz["an"] and not self.hitze.hindernis(r, s, u, jetzt, hz, haus, sturm, False):
+            self.sp.setze(f"rollo.schatten.{i}", {"ziel": r["schatten"], "vorher": 0, "seit": int(jetzt)})      # die Sonne steht schon davor, dann öffnet er gleich nur so weit
+            return i, r["schatten"], f"Morgens öffnen, Hitzeschutz, heute bis {self.hitze.hoechst(u, jetzt):.0f} °C", "morgens", x
         return i, x["ziel"], {"morgens": "Morgens öffnen", "abends": "Abends schließen"}[x["art"]], x["art"], x
 
     def _tuer_ging_auf(self, r: dict, s: dict) -> None:
@@ -587,17 +634,27 @@ class Rollos:
         return r + ([[ab, int(jetzt), jetzig if jetzig is not None else p]] if p is not None else [])
 
     def lage(self) -> dict:
-        jetzt, h, l = time.time(), self.haus(), []
+        jetzt, h, l, o_ = time.time(), self.haus(), [], self.k.verb.ort
         u = self.k.markise.umwelt(jetzt)
         von = dt.datetime.fromtimestamp(jetzt, self.k.e.zone).replace(hour=0, minute=0, second=0, microsecond=0)
         bis = von + dt.timedelta(days=1)
         sonne = {str(x): self.k.markise.terrasse({"richtung": (x + h["dreh"]) % 360, "hoehe": h["weg"][str(x)]}, von.timestamp(), bis.timestamp()) for x in SEITEN}
+        hz, sturm, tag = self.hitze.lies(), self.sturm(u, jetzt, h["ab"]), self.k.markise._heute(jetzt)
+        hoch = self.hitze.hoechst(u, jetzt)
         for r in self.alle():
             s, a = self.stand(r), self.auftrag.get(r["id"])
+            w, plan = self.sp.wert(f"rollo.schatten.{r['id']}"), self.zeiten.kommt(r, jetzt)
+            if hz["an"] and hoch is not None and hoch >= hz["ab"] and r["auf"] and not self.hand_bis(r["id"], jetzt) and not self.hitze.immer(r, s):
+                gleich = self.hitze.klar.get((r["id"], False), 0)
+                for n, m in self.hitze.sonne(r, *tag, h):                      # angesagt ist nur, wann die Sonne kommt, Wolken können es ändern
+                    n = max(n, int(gleich)) + KLAR if n + KLAR <= jetzt and gleich else n + KLAR
+                    if m > jetzt and (w or n > jetzt):
+                        plan += [{"zeit": z, "art": "hitze", "ziel": y, "tag": ""} for z, y in ((n, r["schatten"]), (m, 0)) if not (y and w)]
+                plan.sort(key=lambda x: x["zeit"])
             if a and not s["faehrt"]:
                 s["faehrt"] = "runter" if a["runter"] else "hoch"
             t = {n: self.bedenken(r, s, z, u, jetzt) for n, z in (("hoch", 0), ("halb", r["schatten"]), ("zu", 100))}
-            l.append({**{n: r[n] for n in ("id", "name", "raum", "seite", "etage", "tuer", "art", "grenze", "schatten", "kontakt", "morgens", "morgens_frei", "abends")}, "hand": self.hand_bis(r["id"], jetzt), "wartet": self.zeiten.wartet(r["id"], jetzt), "plan": self.zeiten.kommt(r, jetzt), "tag": self._tagesspur(r["id"], s, von.timestamp(), jetzt), "probe": bool(r["auf"]), "stand": s, "offen": self.offen(r), "fehlt": bool(r["fehlt"]),
+            l.append({**{n: r[n] for n in ("id", "name", "raum", "seite", "etage", "tuer", "art", "grenze", "schatten", "kontakt", "morgens", "morgens_frei", "abends")}, "hand": self.hand_bis(r["id"], jetzt), "wartet": self.zeiten.wartet(r["id"], jetzt), "plan": plan, "hitze": r["hitze"], "waerme": r["waerme"], "raum_t": r["raum_t"], "innen": self.hitze.raum(r), "schattet": (w or {}).get("seit", 0), "sonne_bis": self.hitze.sonne_bis(r, jetzt, h) if o_ else 0, "warum": self.hitze.hindernis(r, s, u, jetzt, hz, h, sturm, not hz["an"]) if r["auf"] else "", "tag": self._tagesspur(r["id"], s, von.timestamp(), jetzt), "probe": bool(r["auf"]), "stand": s, "offen": self.offen(r), "fehlt": bool(r["fehlt"]),
                       "frage": {n: next((y["text"] for y in x if not y["hart"]), "") for n, x in t.items()}, "gesperrt": next((y["text"] for x in t.values() for y in x if y["hart"]), ""),
                       "verlauf": self.sp.alle("SELECT zeit, ziel, wer, grund, stand, text, art FROM fahrt WHERE platz=? ORDER BY id DESC LIMIT 8", f"r{r['id']}")})
         reihe = {x: n for n, x in enumerate((*SEITEN, -1))}
@@ -607,5 +664,5 @@ class Rollos:
             mk.append({"platz": p, "name": self.k.markise._geraet(p)["name"], "seite": self.seite_von(e["richtung"]) if e["richtung"] >= 0 else -1, "pos": s["pos"] if s["pos"] is not None else 100 if s["drin"] is False else 0, "da": s["da"], "probe": bool(e["raus"])})
         o, t = self.k.verb.ort, self.zeiten.tag(jetzt)
         z = {**self.zeiten.lies(), "frei": self.zeiten.frei(t), "licht": {n: int(x) for n in ("hell", "auf", "unter", "dunkel") if (x := self.zeiten.licht(t, n))}}
-        return {"zeiten": z, "liste": sorted(l, key=lambda x: (reihe.get(x["seite"], 9), x["etage"], x["name"].lower())), "haus": h, "sonne": sonne, "markisen": mk, "sturm": self.sturm(u, jetzt, h["ab"]), "frost": self.frost(u, jetzt), "temp": self.temp(u), "wolken": u.get("wolken"), "wind": u["wind"],
+        return {"hitze": {**hz, "hoechst": hoch, "rueckblick": self.hitze.rueckblick(jetzt, hz["an"]), "sommertag": self.hitze.sommertag(jetzt, h) if o else []}, "zeiten": z, "liste": sorted(l, key=lambda x: (reihe.get(x["seite"], 9), x["etage"], x["name"].lower())), "haus": h, "sonne": sonne, "markisen": mk, "sturm": sturm, "frost": self.frost(u, jetzt), "temp": self.temp(u), "wolken": u.get("wolken"), "wind": u["wind"],
                 "wetter": u["vorhersage"], "ort": {"lat": o["lat"], "lon": o["lon"]} if o else None, "von": int(von.timestamp()), "bis": int(bis.timestamp()), "solar": bool(self.k.module.belegt("energie").get("solar"))}

@@ -44,6 +44,7 @@ def feiertag(t: dt.date, land: str = "") -> str:
 class Zeiten:
     def __init__(self, k) -> None:
         self.k, self.sp = k, k.sp
+        self.kalt = False                                                      # setzt der Takt: Heute Abend lohnt es, früher zu schließen
         self._licht: dict[tuple, float | None] = {}
 
     # ---- Einstellungen
@@ -110,7 +111,7 @@ class Zeiten:
             l.append({"zeit": int(self._um(t, eigen) if eigen else max(grenze, hell or 0)), "art": "morgens", "ziel": 0, "tag": t.isoformat()})
         if r["abends"] != "nie" and (r["abends"] or z["abends"]) and not (r["tuer"] and not r["kontakt"]):
             bis = self._um(t, z["abends_bis"])
-            dunkel = self.licht(t, z["abends_art"]) if z["abends_art"] != "uhr" else None
+            dunkel = self.licht(t, "unter" if self.kalt and z["abends_art"] == "dunkel" and t == self.tag(self.k.rollos.jetzt()) else z["abends_art"]) if z["abends_art"] != "uhr" else None
             zeit = self._um(t, r["abends"]) if r["abends"] else bis if dunkel is None else min(bis, max(dunkel, self._um(t, z["abends_ab"])))
             l.append({"zeit": int(zeit), "art": "abends", "ziel": 100, "tag": t.isoformat()})
         return l
