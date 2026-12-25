@@ -1,6 +1,6 @@
 # Anleitung
 
-Der Server ist in der Beta. Er kann bisher das Wetter: Vorhersage, Radar, Warnungen, Meldungen und Wandtablet. Dazu kommt Energie: Strom jetzt, nach Tag, Woche, Monat und Jahr, mit Kosten. Die Wetterdaten gelten für Deutschland.
+Der Server ist in der Beta. Er kann bisher das Wetter: Vorhersage, Radar, Warnungen, Meldungen und Wandtablet. Dazu kommt Energie: Strom jetzt, nach Tag, Woche, Monat und Jahr, mit Kosten. Und er schützt und beschattet mit deiner Markise. Die Wetterdaten gelten für Deutschland.
 
 - [Installieren](#installieren): [Home Assistant](#home-assistant), [Proxmox](#proxmox), [Docker](#docker), [Debian](#debian)
 - [Einrichten](#einrichten)
@@ -160,6 +160,19 @@ Der Server fährt die Markise ein:
 - wenn eine halbe Stunde lang jeder Wetterwert fehlt
 
 Fährst du sie im Regen oder am Abend bewusst aus, lässt der Server sie aus diesem Grund bis zum nächsten Morgen in Ruhe. Vor Wind und Gewitter schützt er weiter. Kommt sie nicht an, versucht er es noch einmal und meldet sich dann.
+
+### Beschatten
+
+Mit einem eigenen Windmesser kann der Server die Markise bei Sonne auch ausfahren.
+
+1. Tippe bei „Wie viel darf der Server?“ auf **Probelauf einrichten**.
+2. Wähle, wohin deine Terrasse zeigt, und ob ein Haus oder Bäume im Weg stehen.
+3. Starte den **Probelauf**. Der Server schaut mindestens 14 Tage zu, davon drei mit Sonne. Er schreibt auf, wann er gefahren wäre, und bewegt nichts.
+4. Schalte jede Regel ab, die deine Markise bisher ausfährt, und wähle **Schützen und beschatten**.
+
+Er fährt nur aus, wenn die Sonne zehn Minuten lang auf die Terrasse scheint, es warm genug ist, die Böen mindestens ein Viertel unter deiner Grenze bleiben und kein Regen in Sicht ist. Ist die Sonne weg, fährt er sie ein. Nach starkem Wind wartet er eine halbe Stunde. Mehr als sechs Fahrten am Tag macht er für den Schatten nicht.
+
+Fährst du selbst, lässt er sie bis zum nächsten Morgen um 5 Uhr in Ruhe. Schützen darf er sie weiter.
 
 Der Server ersetzt keinen Windwächter am Motor. Ohne Strom, WLAN oder Home Assistant fährt er nichts. Am Wandtablet gehen nur Einfahren und Anhalten.
 

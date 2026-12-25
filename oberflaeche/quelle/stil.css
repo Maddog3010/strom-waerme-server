@@ -151,3 +151,7 @@ table.jahre{width:100%;border-collapse:collapse;font-variant-numeric:tabular-num
 .kz>b.lang-wort{font-size:1.45rem;line-height:1.5}sw-markise,sw-auswahl{display:block}
 .dreier{gap:8px}.dreier .b{padding:9px 8px;gap:6px}@media(max-width:360px){.dreier .gi{display:none}.dreier .b{font-size:.92rem}}
 @media(min-width:760px){.kzreihe.vierer{grid-template-columns:repeat(4,minmax(0,1fr))}}@media(min-width:1000px) and (max-width:1240px){.kzreihe.vierer{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.rose{display:grid;grid-template-columns:repeat(3,72px);gap:8px;justify-content:center;margin:4px 0 12px}.rose .b{min-height:56px;padding:0}.rose .mitte{display:grid;place-items:center}
+.wandmarkise{display:flex;align-items:center;gap:12px;padding:14px 18px}.wandmarkise.not{border-color:#f87171;background:color-mix(in srgb,#f87171 24%,var(--grund))}.wandmarkise .b{min-height:52px}
+@media(max-width:999px){.spaet{order:1}}
+.wandmarkise>a{display:flex;align-items:center;min-height:48px}

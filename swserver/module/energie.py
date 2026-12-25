@@ -36,14 +36,20 @@ def teile(netz: float, solar: float, aus: float = 0, ein: float = 0, module: flo
             "last": last, "lade_s": lade_s + max(module - aus, 0), "lade_n": ein - lade_s, "bezug": max(netz, 0.0), "entnahme": max(aus - module, 0)}
 
 
-def sonnenhoehe(lat: float, lon: float, t: float) -> float:
-    """Höhe der Sonne in Grad, auf etwa ein Grad genau."""
+def sonnenstand(lat: float, lon: float, t: float) -> tuple[float, float]:
+    """Höhe und Himmelsrichtung der Sonne in Grad, auf etwa ein Grad genau. Richtung: 0 Nord, 90 Ost, 180 Süd."""
     n = t / 86400 - 10957.5                              # Tage seit 1.1.2000, 12 Uhr
     g, l = math.radians((357.528 + .9856003 * n) % 360), (280.46 + .9856474 * n) % 360
     e = math.radians(l + 1.915 * math.sin(g) + .02 * math.sin(2 * g))
     dekl, ra = math.asin(.39778 * math.sin(e)), math.atan2(.91748 * math.sin(e), math.cos(e))
     std = math.radians((280.46062 + 360.98564737 * n + lon) % 360) - ra
-    return math.degrees(math.asin(math.sin(math.radians(lat)) * math.sin(dekl) + math.cos(math.radians(lat)) * math.cos(dekl) * math.cos(std)))
+    b = math.radians(lat)
+    hoch = math.asin(math.sin(b) * math.sin(dekl) + math.cos(b) * math.cos(dekl) * math.cos(std))
+    return math.degrees(hoch), (math.degrees(math.atan2(math.sin(std), math.cos(std) * math.sin(b) - math.tan(dekl) * math.cos(b))) + 180) % 360
+
+
+def sonnenhoehe(lat: float, lon: float, t: float) -> float:
+    return sonnenstand(lat, lon, t)[0]
 
 
 class Energie:

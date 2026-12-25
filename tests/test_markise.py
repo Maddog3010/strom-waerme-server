@@ -392,7 +392,7 @@ async def test_grenze_nach_klasse_und_erinnerung(z):
     assert z.m.e("antrieb")["grenze"] == 38 and [x["grenze"] for x in z.k.meldestelle.erinnerungen()] == [38, 60]
     await z.c.ruf("markise/antrieb", {"grenze": 33}, "PUT")
     assert z.m.e("antrieb")["klasse"] == "eigen"
-    for d in ({"klasse": "9"}, {"grenze": 5}, {"grenze": True}, {"regen": 1}, {"stufe": "beschatten"}):
+    for d in ({"klasse": "9"}, {"grenze": 5}, {"grenze": True}, {"regen": 1}, {"stufe": "beschatten"}, {"richtung": 90.5}, {"richtung": 10}, {"warm": 1}, {"weit": 0}, {"probelauf": True}):
         await z.c.ruf("markise/antrieb", d, "PUT", status=400)
     assert mk.KLASSEN["0"] < mk.KLASSEN["1"] == mk.KLASSEN["?"]
     await z.c.ruf("markise/antrieb9", {"klasse": "1"}, "PUT", status=404)
@@ -426,7 +426,7 @@ async def test_eigener_windmesser_aus_ha(ohne, monkeypatch):
     await x.c.ruf("module/markise/plaetze/wind", {"geraet": i}, "PUT")
     await bis(lambda: "sensor.ws_boe" in x.k.verb.ha.live)
     u = x.m.umwelt(mk.time.time())
-    assert u["wind"] == {"wert": 36, "von": "Station Garten", "eigen": True} and not u["vorhersage"]
+    assert u["wind"] == {"wert": 36, "von": "Station Garten", "eigen": True, "frisch": u["wind"]["frisch"]} and not u["vorhersage"]
 
 
 async def test_seite_im_sommer(z):
@@ -460,3 +460,184 @@ def test_tore_am_namen():
         return {"id": i, "name": n, "klasse": k}
     assert ist_tor(e("cover.a", "Garagentor")) and ist_tor(e("cover.hof_tor", "Antrieb")) and ist_tor(e("cover.b", "B", "gate"))
     assert not ist_tor(e("cover.markise", "Motor Markise", "awning")) and not ist_tor(e("cover.terrasse", "Terrasse"))
+
+
+# ---- Beschatten
+@pytest.fixture
+async def b(z):
+    """Südterrasse, klarer Himmel, der Probelauf läuft."""
+    z.u |= {"wolken": 10, "sonne": None}
+    z.k.sp.tu("INSERT INTO platz(modul, platz, geraet) SELECT 'markise', 'wind', id FROM geraet LIMIT 1")
+    await z.c.ruf("markise/antrieb", {"richtung": 180, "probelauf": True}, "PUT")
+
+    def tage(n=14, mit=3):
+        """Tut so, als wäre der Probelauf schon n Tage alt."""
+        l = z.k.sp.wert("markise.lauf.antrieb")
+        z.k.sp.setze("markise.lauf.antrieb", {**l, "seit": int(z.t - n * 86400), "raus": False})
+        z.k.sp.tu("DELETE FROM probelauf")
+        for i in range(mit):
+            for h, ziel in ((-1, 100), (1, 0)):
+                z.k.sp.tu("INSERT INTO probelauf(zeit, platz, ziel, grund, art) VALUES(?,?,?,'x','schatten')", int(z.t - (i + 1) * 86400 + h * 3600), "antrieb", ziel)
+    z.tage = tage
+
+    async def scharf():
+        tage()
+        await z.c.ruf("markise/antrieb", {"stufe": "beschatten", "allein": True}, "PUT")
+        z.h.fahrten.clear()
+    z.scharf = scharf
+    return z
+
+
+def test_sonnenstand():
+    from swserver.module.energie import sonnenstand
+    t = dt.datetime(2027, 6, 21, 11, 22, tzinfo=dt.timezone.utc).timestamp()       # wahrer Mittag in Würzburg
+    h, a = sonnenstand(49.79, 9.93, t)
+    assert abs(h - 63.6) < 1 and abs(a - 180) < 2
+    assert 80 < sonnenstand(49.79, 9.93, t - 4.5 * 3600)[1] < 110 and 250 < sonnenstand(49.79, 9.93, t + 4.5 * 3600)[1] < 280
+
+
+async def test_wann_die_sonne_auf_der_terrasse_ist(b):
+    stunde = lambda s: dt.datetime.fromtimestamp(s, b.k.e.zone).hour  # noqa: E731
+    r = b.m.lage()["liste"][0]["sonne"]
+    assert len(r) == 1 and 9 <= stunde(r[0][0]) <= 11 and 16 <= stunde(r[0][1]) <= 18
+    await b.c.ruf("markise/antrieb", {"richtung": 270}, "PUT")
+    w = b.m.lage()["liste"][0]["sonne"]
+    assert stunde(w[0][0]) >= 13 and stunde(w[-1][1]) >= 20
+    await b.c.ruf("markise/antrieb", {"hoehe": 35}, "PUT")
+    assert b.m.lage()["liste"][0]["sonne"][-1][1] < w[-1][1] - 7200
+
+
+async def test_probelauf_schreibt_nur_auf(b):
+    await b.lauf(9 * 60)
+    assert not b.k.sp.alle("SELECT * FROM probelauf")
+    await b.lauf(2 * 60)
+    x = b.k.sp.alle("SELECT * FROM probelauf")
+    assert [y["ziel"] for y in x] == [100] and "Sonne auf der Terrasse" in x[0]["grund"]
+    b.wind(30)
+    await b.lauf(10)
+    assert [y["art"] for y in b.k.sp.alle("SELECT * FROM probelauf ORDER BY id")] == ["schatten", "boe"] and b.h.fahrten == []
+    l = b.m.lage()["liste"][0]["probelauf"]
+    assert l["an"] and not l["fertig"] and len(l["liste"][0]["er"]) == 1 and l["liste"][0]["er"][0][2].startswith("Böe 30")
+
+
+async def test_erst_nach_dem_probelauf(b):
+    f = await b.c.ruf("markise/antrieb", {"stufe": "beschatten", "allein": True}, "PUT", status=400)
+    assert "Probelauf" in f["fehler"]
+    b.tage(14, 2)
+    await b.c.ruf("markise/antrieb", {"stufe": "beschatten", "allein": True}, "PUT", status=400)
+    b.tage(13, 3)
+    await b.c.ruf("markise/antrieb", {"stufe": "beschatten", "allein": True}, "PUT", status=400)
+    b.tage()
+    assert "Regel" in (await b.c.ruf("markise/antrieb", {"stufe": "beschatten"}, "PUT", status=400))["fehler"]
+    await b.c.ruf("markise/antrieb", {"stufe": "beschatten", "allein": True}, "PUT")
+
+
+async def test_faehrt_bei_sonne_aus_und_danach_ein(b):
+    await b.scharf()
+    await b.lauf(9 * 60)
+    assert b.h.fahrten == []
+    await b.lauf(2 * 60)
+    assert b.h.fahrten == [("open_cover", None)] and b.m.stand("antrieb")["drin"] is False
+    l = b.m.lage()["liste"][0]
+    assert l["naechste"]["art"] == "sonne" and "Sonne weg" in l["satz"] and not l["hand"]
+    b.u["wolken"] = 70                                                         # ein paar Wolken holen sie nicht herein
+    await b.lauf(40 * 60)
+    b.u["wolken"] = 95
+    await b.lauf(29 * 60)
+    assert len(b.h.fahrten) == 1
+    await b.lauf(2 * 60)
+    assert b.h.fahrten[1:] == [("close_cover", None)] and "scheint die Sonne nicht mehr" in b.m._verlauf("antrieb", b.t)[0]["grund"]
+    assert b.meldungen() == []                                                 # Schatten ist keine Meldung wert
+
+
+async def test_sonne_wandert_weg(b):
+    await b.scharf()
+    await b.lauf(11 * 60)
+    b.t = b.m._sonne_bis(b.m.e("antrieb"), b.t) + 5
+    await b.lauf(10)
+    assert b.h.fahrten[-1] == ("close_cover", None) and "weg von der Terrasse" in b.m._verlauf("antrieb", b.t)[0]["grund"]
+
+
+@pytest.mark.parametrize("was,wort", [({"wolken": 60}, "Wolken"), ({"temp": 12}, "kühler"), ({"wind": {"wert": 22, "von": "S", "eigen": True}}, "nur bis 21"), ({"wind": {"wert": 5, "von": "S", "eigen": False}}, "Windmesser"),
+    ({"wind": {"wert": 5, "von": "S", "eigen": True, "frisch": False}}, "gerührt"), ({"nass": True}, "regnet"), ({"vorhersage": False}, "Vorhersage"), ({"radar": {"art": "kommt", "ab": 9e9}}, "Regen"), ({"wolken": None}, "unbekannt"), ({"sonne": 200}, "schwach")])
+async def test_was_das_ausfahren_verhindert(b, was, wort):
+    await b.scharf()
+    b.u |= was
+    await b.lauf(15 * 60)
+    assert b.h.fahrten == [] and wort in b.m.hindernis("antrieb", b.m.e("antrieb"), b.u, b.t, False)
+
+
+async def test_boeen_in_der_naechsten_stunde(b):
+    await b.scharf()
+    b.stunden(15, 24, 15)
+    assert "Gleich kommen Böen bis 24" in b.m.hindernis("antrieb", b.m.e("antrieb"), b.u, b.t + 60, False)
+
+
+async def test_eigener_sonnensensor_geht_vor(b):
+    await b.scharf()
+    b.u |= {"wolken": 100, "sonne": 700}
+    await b.lauf(11 * 60)
+    assert b.h.fahrten == [("open_cover", None)]
+
+
+async def test_nach_wind_eine_halbe_stunde_drin(b):
+    await b.scharf()
+    await b.lauf(11 * 60)
+    b.wind(30)
+    await b.lauf(10)
+    b.wind(5)
+    b.h.fahrten.clear()
+    await b.lauf(29 * 60)
+    assert b.h.fahrten == [] and "Nach dem Wind" in b.m.hindernis("antrieb", b.m.e("antrieb"), b.u, b.t, False)
+    await b.lauf(12 * 60)
+    assert b.h.fahrten == [("open_cover", None)]
+
+
+async def test_hoechstens_sechs_fahrten(b):
+    await b.scharf()
+    for i in range(6):
+        b.k.sp.tu("INSERT INTO fahrt(zeit, platz, ziel, wer, grund, stand, art) VALUES(?,'antrieb',?,'Server','','ok','schatten')", int(b.t) - 7200 + i, 100 if i % 2 == 0 else 0)
+    await b.lauf(15 * 60)
+    assert b.h.fahrten == []
+    b.wind(40)
+    await b.h.stelle("open_cover")
+    await b.lauf(30)
+    assert b.h.fahrten == [("close_cover", None)]                             # schützen darf er immer
+
+
+async def test_deine_hand_geht_vor(b):
+    await b.scharf()
+    await b.lauf(11 * 60)
+    await b.c.ruf("markise/antrieb/fahren", {"ziel": 0})
+    await b.lauf(30)
+    b.h.fahrten.clear()
+    await b.lauf(60 * 60)
+    l = b.m.lage()["liste"][0]
+    assert b.h.fahrten == [] and l["hand"] == b.um(2027, 6, 16, 5) and "selbst gefahren" in l["satz"]
+    await b.c.ruf("markise/antrieb", {"weiter": True}, "PUT")
+    await b.lauf(11 * 60)
+    assert b.h.fahrten == [("open_cover", None)]
+
+
+async def test_am_schalter_eingefahren_bleibt_drin(b):
+    await b.scharf()
+    await b.lauf(11 * 60)
+    await b.h.stelle("close_cover")
+    await bis(lambda: b.m.stand("antrieb")["drin"])
+    b.h.fahrten.clear()
+    await b.lauf(60 * 60)
+    assert b.h.fahrten == [] and b.m._verlauf("antrieb", b.t)[0]["wer"] == "Hand"
+
+
+async def test_wie_weit(b):
+    await b.scharf()
+    await b.c.ruf("markise/antrieb", {"weit": 70}, "PUT")
+    await b.lauf(11 * 60)
+    assert b.h.fahrten == [("set_cover_position", 70)]
+
+
+def test_sonnenstaerke():
+    from swserver.verbindungen.arten import sonnenstaerke
+    x = {"e": "a", "id": "sensor.solar", "name": "Solarstrahlung", "bereich": "sensor", "klasse": "irradiance", "zustand": "512.4", "einheit": "W/m²", "rubrik": "", "zeit": 0}
+    assert sonnenstaerke([x]) == 512 and sonnenstaerke([{**x, "klasse": "illuminance", "zustand": "60000", "einheit": "lx"}]) == 500
+    assert sonnenstaerke([{**x, "zustand": "unavailable"}]) is None and sonnenstaerke([]) is None

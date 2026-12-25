@@ -7,7 +7,10 @@ import { uhr, zahl } from "./diagramm.js";
 import type { HdName } from "./hd.js";
 import type { Symbol } from "./symbole.js";
 const GRUEN = "#34d399", ORANGE = "#fb923c", BLAU = "#60a5fa", ROT = "#f87171", GRAU = "#94a3b8";
-const ABILD: Record<string, Symbol> = { boe: "wind", wind: "wind", gewitter: "gewitter", regen: "regen", abend: "mond", blind: "uhr" };
+const ABILD: Record<string, Symbol> = { boe: "wind", wind: "wind", gewitter: "gewitter", regen: "regen", abend: "mond", blind: "uhr", sonne: "sonne" };
+const RICHTUNG = ["Norden", "Nordosten", "Osten", "Südosten", "Süden", "Südwesten", "Westen", "Nordwesten"], KURZ = ["N", "NO", "O", "SO", "S", "SW", "W", "NW"], GELB = "#fbbf24";
+const schuetzt = (m: any) => m.stufe !== "knoepfe";
+const von_bis = (l: number[][]) => l.map(([a, b]) => `${uhr(a)} bis ${uhr(b)}`).join(" und ");
 const draussen = (m: any) => m.stand.drin === false;
 
 /** Die Terrasse von der Seite. Das Tuch ist so weit draußen wie in Wirklichkeit. */
@@ -34,7 +37,7 @@ async function fahr(s: Seite, m: any, ziel: number | "halt") {
   return s.tue(async () => { await ruf(`markise/${m.platz}/fahren`, { ziel, trotz }); await s.lade(); });
 }
 export function knoepfe(s: Seite, m: any, tablet: boolean) {
-  const x = m.stand, zu = m.gruende.some((g: any) => g.hart && (g.art === "boe" || m.stufe === "schuetzen")), aus = s.tut || !x.da;
+  const x = m.stand, zu = m.gruende.some((g: any) => g.hart && (g.art === "boe" || schuetzt(m))), aus = s.tut || !x.da;
   return html`<div class="fahr">${tablet ? nothing : html`<button class="b ${x.drin ? "h" : ""}" ?disabled=${aus || zu || x.pos === 100} @click=${() => fahr(s, m, 100)}>${linie("raus")}Ausfahren</button>`}
     ${x.halt ? html`<button class="b" ?disabled=${aus} @click=${() => fahr(s, m, "halt")}>${linie("stop")}Stopp</button>` : nothing}
     <button class="b ${x.drin ? "" : "h"}" ?disabled=${aus || (x.drin && x.sicher)} @click=${() => fahr(s, m, 0)}>${linie("rein")}Einfahren</button></div>`;
@@ -58,17 +61,18 @@ class Markise extends Seite {
     if (was === "plaetze") return this.plaetze();
     if (was === "probe" && m) return this.fahrprobe(m);
     if (was === "grenzen" && m) return this.grenzen(m);
+    if (was === "sonne" && m) return this.sonne(m);
     if (!this.admin && !d.bereit) return html`<section class="k schmal"><h3>Noch nicht eingerichtet</h3><p class="m">Ein Admin muss zuerst die Markise auswählen.</p></section>`;
     if (!d.bereit || (!d.gefuehrt && this.admin)) return html`<sw-fuehrung modul="markise" .plaetze=${d.plaetze.filter((x: any) => !x.mehr && !x.geerbt)} .fertig=${() => this.lade()}></sw-fuehrung>`;
     const l = d.lage.liste, j = l.find((x: any) => x.platz === this.welche) ?? l[0];
     return html`<div class="stapel">${l.length > 1 ? html`<div class="k reiter" role="group" aria-label="Markise wählen">${l.map((x: any) => html`<button aria-pressed=${x === j} @click=${() => { this.welche = x.platz; this.zieht = null; }}>${x.name}</button>`)}</div>` : nothing}
-      ${this.held(j, tablet)}${j.probe ? html`<div class="heute"><div class="stapel">${this.kacheln(j)}${this.tag(j)}</div>
-      <div class="stapel seite">${this.dagegen(j)}${this.stufe(j)}${this.verlauf(j)}${this.admin ? html`<div class="r dreier"><button class="b w1" @click=${weg("markise/grenzen/" + j.platz)}>${linie("wind")}Grenzen</button><button class="b w1" @click=${weg("markise/plaetze")}>${linie("zahn")}Quellen</button><button class="b w1" @click=${weg("melden")}>${linie("ton")}Meldungen</button></div>` : nothing}
-        <p class="mm mitte">Der Server ersetzt keinen Windwächter am Motor. Fällt WLAN, Strom oder Home Assistant aus, fährt er nichts.</p></div></div>` : nothing}</div>`;
+      ${this.held(j, tablet)}${j.probe ? html`<div class="heute"><div class="stapel">${this.kacheln(j)}${this.tag(j)}${this.probelauf(j)}</div>
+      <div class="stapel seite">${this.dagegen(j)}${this.deineHand(j)}${this.stufe(j)}${this.verlauf(j)}${this.admin ? html`<div class="r dreier spaet"><button class="b w1" @click=${weg("markise/grenzen/" + j.platz)}>${linie("wind")}Grenzen</button><button class="b w1" @click=${weg("markise/plaetze")}>${linie("zahn")}Quellen</button><button class="b w1" @click=${weg("melden")}>${linie("ton")}Meldungen</button></div>` : nothing}
+        <p class="mm mitte spaet">Der Server ersetzt keinen Windwächter am Motor. Fällt WLAN, Strom oder Home Assistant aus, fährt er nichts.</p></div></div>` : nothing}</div>`;
   }
   private held(m: any, tablet: boolean) {
     const s = m.stand, z = this.zieht ?? s.pos ?? 0;
-    const lage: [string, string] = !m.probe ? ["Noch nicht fertig", "var(--bl)"] : m.not ? ["Bitte nachsehen", "var(--s3)"] : m.stufe === "schuetzen" ? ["Schützt", "var(--gut)"] : ["Nur Knöpfe", "var(--bl)"];
+    const lage: [string, string] = !m.probe ? ["Noch nicht fertig", "var(--bl)"] : m.not ? ["Bitte nachsehen", "var(--s3)"] : m.stufe === "beschatten" ? ["Schützt und beschattet", "var(--gut)"] : schuetzt(m) ? ["Schützt", "var(--gut)"] : ["Nur Knöpfe", "var(--bl)"];
     return html`<section class="k held marke">${szene(m.probe ? this.zieht ?? wieWeit(m) : 0)}<div class="heldtext"><div class="r um"><span class="c lage" style="--cc:${lage[1]}"><i></i>${lage[0]}</span>${m.probe ? html`<span class="c">${wo(m)}</span>` : nothing}</div>
       <p class="hallo" role="status">${m.titel}</p><p class="satz">${m.satz}</p>
       ${!m.probe ? this.admin ? html`<button class="b h" @click=${weg("markise/probe/" + m.platz)}>Fahrprobe starten</button>` : html`<p class="m">Die macht ein Admin.</p>` : html`${knoepfe(this, m, tablet)}
@@ -79,23 +83,30 @@ class Markise extends Seite {
     const p = wieWeit(m);
     return html`<div class="kzreihe vierer" role="group" aria-label="Jetzt">${k("wind", "Böen jetzt", w ? zahl(w.wert) : "–", w ? "km/h" : "", !w || w.wert >= m.grenze ? "warnung" : "info", w ? `Grenze ${m.grenze}, ${w.von}` : "kein Messwert")}
       ${k("regen", "Regen", l.regen.text, "", l.regen.text === "trocken" ? "gut" : "info", l.regen.von ? `laut ${l.regen.von}` : "kein Messwert")}
-      ${k(n ? ABILD[n.art] : "ok", "Als Nächstes", n ? uhr(n.art === "abend" ? n.ab : n.los) : "nichts", "", "neutral", n ? { wind: n.was, abend: "Sonnenuntergang", regen: "Regen kommt", gewitter: "Gewitter kommt" }[n.art as string] ?? n.was : "in 24 Stunden")}
+      ${m.richtung >= 0 ? this.sonnenKachel(m, k) : k(n ? ABILD[n.art] : "ok", "Als Nächstes", n ? uhr(n.art === "abend" ? n.ab : n.los) : "nichts", "", "neutral", n ? { wind: n.was, abend: "Sonnenuntergang", regen: "Regen kommt", gewitter: "Gewitter kommt" }[n.art as string] ?? n.was : "in 24 Stunden")}
       ${k("markise", "Markise", p == null ? "–" : p <= 2 ? "drin" : p >= 98 ? "aus" : String(p), p != null && p > 2 && p < 98 ? "%" : "", p ? "warnung" : "neutral", !m.stand.da ? "keine Verbindung" : m.stand.sicher ? "vom Antrieb gemeldet" : "nach dem letzten Befehl")}</div>`;
+  }
+  private sonnenKachel(m: any, k: (...x: any[]) => TemplateResult) {
+    const j = Date.now() / 1000, jetzt = m.sonne.find(([a, b]: number[]) => a <= j && j < b), bald = m.sonne.find(([a]: number[]) => a > j), l = this.d.lage;
+    return k("sonne", "Sonne", jetzt ? `bis ${uhr(jetzt[1])}` : bald ? `ab ${uhr(bald[0])}` : "weg", "", jetzt ? "sonne" : "neutral", jetzt ? l.staerke != null ? `gemessen ${l.staerke} W/m²` : l.wolken != null ? `${l.wolken} % Wolken` : "auf der Terrasse" : bald ? "auf der Terrasse" : "heute nicht mehr hier");
   }
   private tag(m: any) {
     const l = this.d.lage, B = 960, H = 56, sp = l.bis - l.von, x = (s: number) => Math.max(0, Math.min(B, (s - l.von) / sp * B)), jetzt = Date.now() / 1000, st = l.stunden as any[];
     const spur = (b: Symbol | HdName, t: string, u: string, inhalt: unknown) => html`<div class="spurname">${glas(b, "", 34)}<div><b>${t}</b><span class="mm">${u}</span></div></div><div class="spurbild" role="img" aria-label="${t}: ${u}"><svg viewBox="0 0 ${B} ${H}" preserveAspectRatio="none">${inhalt}<line class="nurlinie" x1=${x(jetzt)} x2=${x(jetzt)} y1="0" y2=${H} vector-effect="non-scaling-stroke"/></svg></div>`;
     const balken = (s: any, h: number, f: string, o: number) => { const a = x(s.zeit - 3600) + 1.5, b = x(s.zeit) - 1.5; return b > a ? svg`<rect x=${a} width=${b - a} y=${H - h} height=${h} rx="4" fill=${f} fill-opacity=${o}/>` : nothing; };
     const hoch = Math.max(m.grenze * 1.35, ...st.map((s) => s.boeen)), spitze = Math.max(0, ...st.map((s) => s.boeen)), y = (v: number) => v / hoch * (H - 2), regen = st.reduce((a, s) => a + s.regen, 0), rm = Math.max(3, ...st.map((s) => s.regen)), n = m.naechste;
-    const ein = draussen(m) ? Math.min(l.bis, n ? n.los : l.bis) : 0, plan = ein > jetzt && m.stufe === "schuetzen";
+    const ein = draussen(m) ? Math.min(l.bis, n ? n.los : l.bis) : 0, plan = ein > jetzt && schuetzt(m);
     const block = (a: number, b: number, offen = false) => svg`<rect x=${x(a)} width=${Math.max(5, x(b) - x(a))} y="12" height="32" rx="9" fill=${ORANGE} fill-opacity=${offen ? .32 : 1} stroke=${offen ? ORANGE : "none"} stroke-width="2" stroke-dasharray="7 5" vector-effect="non-scaling-stroke"/>`;
     const p = (jetzt - l.von) / sp * 100, summe = m.draussen.reduce((a: number, [v, b]: number[]) => a + b - v, 0), min = Math.round(summe / 60);
+    const wolke = (t: number) => st.find((s) => s.zeit - 3600 <= t && t < s.zeit)?.wolken ?? null;
+    const licht = m.sonne.flatMap(([a, b]: number[]) => { const r = []; for (let t = a; t < b;) { const e = Math.min(b, (Math.floor(t / 3600) + 1) * 3600), w = wolke(t); r.push(svg`<rect x=${x(t)} width=${Math.max(0, x(e) - x(t))} y="8" height="40" fill=${GELB} fill-opacity=${w == null ? .35 : .95 - w / 125}/>`); t = e; } return r; });
     return html`<section class="k"><h2>Dein Tag</h2><div class="tagesbild">
+      ${m.richtung >= 0 ? spur("sonne", "Sonne", m.sonne.length ? von_bis(m.sonne) : "heute nicht hier", licht) : nothing}
       ${spur("wind", "Böen", st.length ? `noch bis ${zahl(spitze)} km/h` : "keine Vorhersage", svg`${st.map((s) => balken(s, y(s.boeen), s.boeen >= m.grenze ? ROT : BLAU, .92))}<line x1="0" x2=${B} y1=${H - y(m.grenze)} y2=${H - y(m.grenze)} stroke=${ORANGE} stroke-width="2" stroke-dasharray="9 7" vector-effect="non-scaling-stroke"/>`)}
       ${spur("regen", "Regen", !st.length ? "keine Vorhersage" : regen >= .1 ? `noch ${zahl(regen, regen < 9.95 ? 1 : 0)} mm` : "bleibt trocken", st.map((s) => s.regen >= .05 ? balken(s, Math.max(3, s.regen / rm * (H - 8)), BLAU, .8) : nothing))}
       ${spur("markise", "Markise", plan && n && n.los < l.bis ? `fährt um ${uhr(n.los)} ein` : min ? `heute ${min >= 60 ? `${zahl(min / 60, 1)} Std.` : `${min} Min.`} draußen` : "heute noch drin", svg`${m.draussen.map(([a, b]: number[]) => block(a, b))}${plan ? block(jetzt, ein, true) : nothing}`)}
       <div class="skalazeile" aria-hidden="true"><div>${[0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => html`<span class=${h % 6 ? "nurbreit" : ""} style="left:${h / 24 * 100}%">${String(h).padStart(2, "0")}</span>`)}</div></div><div class="nun" aria-hidden="true"><div><i style="left:${Math.max(0, Math.min(100, p))}%"><span>${uhr(jetzt)}</span></i></div></div></div>
-      <div class="legende"><span><i class="strich" style="border-color:${ORANGE}"></i>deine Grenze, ${m.grenze} km/h</span><span><i style="background:${ROT}"></i>zu windig</span><span><i style="background:${ORANGE}"></i>Markise draußen</span></div></section>`;
+      <div class="legende"><span><i class="strich" style="border-color:${ORANGE}"></i>deine Grenze, ${m.grenze} km/h</span><span><i style="background:${ROT}"></i>zu windig</span><span><i style="background:${ORANGE}"></i>Markise draußen</span>${m.richtung >= 0 ? html`<span><i style="background:${GELB}"></i>Sonne auf der Terrasse, blass bei Wolken</span>` : nothing}</div></section>`;
   }
   private dagegen(m: any) {
     if (!m.gruende.length && !m.frost) return nothing;
@@ -104,13 +115,49 @@ class Markise extends Seite {
   private stufe(m: any) {
     const w = (v: string, t: string, u: string) => html`<label class=${m.stufe === v ? "an" : ""}><input type="radio" name="stufe" .checked=${m.stufe === v} ?disabled=${!this.admin || this.tut} @change=${() => this.setze(m.platz, { stufe: v }, v === "schuetzen" ? "Der Server schützt sie jetzt" : "Der Server fährt nichts mehr von selbst")}><span><b>${t}</b><span class="mm">${u}</span></span></label>`;
     const r = m.regeln, bei = ["Wind", r.gewitter && "Gewitter", r.regen && "Regen", r.abend && "am Abend"].filter(Boolean) as string[];
-    return html`<section class="k"><h2>Wie viel darf der Server?</h2><div class="wahlz" role="radiogroup" aria-label="Wie viel darf der Server?">${w("knoepfe", "Nur Knöpfe", "Du fährst, er fährt nichts von selbst")}${w("schuetzen", "Schützen", `Er fährt sie ein bei ${bei.length > 1 ? `${bei.slice(0, -1).join(", ")} und ${bei.at(-1)}` : bei[0]}`)}</div><p class="mm" style="margin-top:10px">Von selbst ausfahren kann er noch nicht. Das folgt mit dem Beschatten.</p>${m.stufe === "schuetzen" && this.d.lage.stumm ? html`<p class="mm" style="margin-top:8px"><b>Noch ohne Handy:</b> Bleibt sie bei Gefahr draußen, steht das nur hier. Wähle unter „Meldungen“ ein Handy und schalte den Server laut.</p>` : nothing}</section>`;
+    return html`<section class="k"><h2>Wie viel darf der Server?</h2><div class="wahlz" role="radiogroup" aria-label="Wie viel darf der Server?">${w("knoepfe", "Nur Knöpfe", "Du fährst, er fährt nichts von selbst")}${w("schuetzen", "Schützen", `Er fährt sie ein bei ${bei.length > 1 ? `${bei.slice(0, -1).join(", ")} und ${bei.at(-1)}` : bei[0]}`)}${this.dritte(m)}</div>${m.stufe === "beschatten" ? html`<button class="b voll" style="margin-top:10px" ?hidden=${!this.admin} @click=${weg("markise/sonne/" + m.platz)}>Sonne einstellen</button>` : nothing}${schuetzt(m) && this.d.lage.stumm ? html`<p class="mm" style="margin-top:8px"><b>Noch ohne Handy:</b> Bleibt sie bei Gefahr draußen, steht das nur hier. Wähle unter „Meldungen“ ein Handy und schalte den Server laut.</p>` : nothing}</section>`;
+  }
+  /** Die dritte Stufe gibt es erst nach dem Probelauf. Bis dahin steht hier, was noch fehlt. */
+  private dritte(m: any) {
+    const p = m.probelauf, an = m.stufe === "beschatten", wind = this.d.lage.eigener_wind, noch = p.von - p.tage;
+    const text = an ? "Er fährt sie bei Sonne auch aus" : !wind ? "Er fährt sie bei Sonne auch aus. Dafür fehlt der eigene Windmesser" : m.richtung < 0 || !p.an ? "Er fährt sie bei Sonne auch aus. Erst nach dem Probelauf" : p.fertig ? "Er fährt sie bei Sonne auch aus. Der Probelauf ist fertig" : `Der Probelauf läuft noch ${noch > 0 ? noch === 1 ? "einen Tag" : `${noch} Tage` : "bis zu genug Sonnentagen"}`;
+    const frei = an || (p.fertig && wind);
+    return html`<label class=${an ? "an" : ""}><input type="radio" name="stufe" .checked=${an} ?disabled=${!this.admin || this.tut || !frei} @change=${async (e: any) => {
+      if (await frage("Fährt sie sonst noch jemand aus?", "Schalte vorher jede Regel in Home Assistant oder in der Integration ab, die deine Markise ausfährt. Sonst arbeiten beide gegeneinander. Einfahren dürfen beide.", "Nur noch der Server")) this.setze(m.platz, { stufe: "beschatten", allein: true }, "Der Server beschattet jetzt");
+      else { e.target.checked = false; const alt = this.querySelectorAll<HTMLInputElement>("input[name=stufe]")[schuetzt(m) ? 1 : 0]; alt.checked = true; alt.focus(); } }}><span><b>Schützen und beschatten</b><span class="mm">${text}</span></span></label>
+      ${!this.admin || an || p.an ? nothing : html`<button class="b voll" @click=${weg(wind ? "markise/sonne/" + m.platz : "markise/platz/wind")}>${wind ? "Probelauf einrichten" : "Windmesser auswählen"}</button>`}`;
+  }
+  private deineHand(m: any) {
+    if (m.stufe !== "beschatten" || !m.hand) return nothing;
+    return html`<section class="k"><div class="r">${glas("person", "", 42)}<div class="w1"><b>Du hast übernommen</b><span class="mm">Bis morgen um 5 Uhr fährt der Server nicht für den Schatten. Er schützt weiter.</span></div></div>${this.wer.rolle === "admin" ? html`<button class="b voll" style="margin-top:12px" ?disabled=${this.tut} @click=${() => this.setze(m.platz, { weiter: true }, "Der Server beschattet wieder")}>Server wieder beschatten lassen</button>` : nothing}</section>`;
+  }
+  private probelauf(m: any) {
+    const p = m.probelauf;
+    if (!p.an || m.stufe === "beschatten") return nothing;
+    const tag = (t: string) => { const d = new Date(t + "T12:00"), h = new Date(); return d.toDateString() === h.toDateString() ? "Heute" : d.toLocaleDateString("de", { weekday: "short", day: "numeric", month: "numeric" }); }, spanne = (l: any[]) => l.map(([a, b]) => b ? `${uhr(a)} bis ${uhr(b)}` : `ab ${uhr(a)}`).join(", ");
+    return html`<section class="k spaet"><h2>${p.fertig ? "Probelauf, fertig" : `Probelauf, ${p.tage} von ${p.von} Tagen`}</h2><p class="m">Er schreibt nur auf, was er für den Schatten getan hätte.${p.fertig ? " Passt es, wähle oben „Schützen und beschatten“." : p.sonne < p.braucht ? ` Dazu braucht er ${p.braucht} Tage mit Sonne, bisher ${p.sonne === 1 ? "einer" : p.sonne || "keiner"}.` : ""}</p>
+      ${m.stand.drin && m.warum ? html`<p class="mm" style="margin-top:8px"><b>Gerade nicht:</b> ${m.warum}.</p>` : nothing}
+      ${p.liste.map((x: any) => html`<div class="z">${glas("sonne", "", 36)}<div class="w1"><b>${tag(x.tag)}</b><span class="mm">Er: ${spanne(x.er)}${x.er.at(-1)?.[2] ? ` (${x.er.at(-1)[2]})` : ""}</span><span class="mm">Du: ${x.du.length ? spanne(x.du) : "nicht draußen"}</span></div></div>`)}
+      ${this.admin ? html`<button class="b voll" style="margin-top:10px" @click=${weg("markise/sonne/" + m.platz)}>Sonne einstellen</button>` : nothing}</section>`;
+  }
+
+  // ---- Sonne auf der Terrasse
+  private sonne(m: any) {
+    const fest = !this.admin || this.tut, s = (d: object, t = "Gespeichert") => this.setze(m.platz, d, t), wahl = (titel: string, u: string, n: string, w: [number, string][]) => html`<label class="schalter"><span><b>${titel}</b><span class="mm">${u}</span></span><select ?disabled=${fest} @change=${(e: any) => s({ [n]: +e.target.value })}>${w.map(([v, t]) => html`<option value=${v} ?selected=${v === m[n]}>${t}</option>`)}</select></label>`;
+    const da = m.richtung >= 0, p = m.probelauf;
+    return html`<div class="g2"><section class="k"><h2>Wohin zeigt deine Terrasse?</h2><p class="m" style="margin-bottom:12px">Stell dich mit dem Rücken zur Hauswand. Wohin schaust du? Der Kompass im Handy hilft.</p>
+        <div class="rose" role="radiogroup" aria-label="Richtung">${[7, 0, 1, 6, -1, 2, 5, 4, 3].map((i) => i < 0 ? html`<span class="mitte">${glas("sonne", "", 46)}</span>` : html`<button class="b ${m.richtung === i * 45 ? "h" : ""}" role="radio" aria-checked=${m.richtung === i * 45} aria-label=${RICHTUNG[i]} ?disabled=${fest} @click=${() => s({ richtung: i * 45 })}>${KURZ[i]}</button>`)}</div>
+        <p class="satz" role="status">${!da ? "Tippe eine Richtung an." : m.sonne.length ? html`Nach ${RICHTUNG[m.richtung / 45]}. Heute scheint die Sonne dort von <b>${von_bis(m.sonne)}</b>, wenn der Himmel klar ist.` : `Nach ${RICHTUNG[m.richtung / 45]}. Heute kommt die Sonne dort nicht hin.`}</p></section>
+      <div class="stapel"><section class="k"><h2>Wann er ausfährt</h2>${wahl("Steht etwas im Weg?", "Haus, Hecke oder Bäume gegenüber", "hoehe", [[5, "nein"], [15, "wenig"], [25, "deutlich"], [35, "sehr viel"]])}${wahl("Erst ab", "im Kalten ist Sonne willkommen", "warm", [5, 10, 15, 18, 20, 22, 25].map((v) => [v, `${v} °C`]))}${m.stand.stellung ? wahl("So weit", "ausfahren", "weit", [30, 40, 50, 60, 70, 80, 90, 100].map((v) => [v, v === 100 ? "ganz" : `${v} %`])) : nothing}
+          <p class="mm" style="margin-top:10px">Außerdem muss es ruhig sein: Böen höchstens ${Math.round(m.grenze * .75)} km/h, jetzt und in der nächsten Stunde, und kein Regen in Sicht. Ist die Sonne weg, fährt er sie wieder ein.</p></section>
+        ${m.stufe === "beschatten" ? html`<button class="b voll" @click=${weg("markise")}>Fertig</button>` : p.an ? html`<button class="b voll" @click=${weg("markise")}>Zurück zur Markise</button><button class="b voll" ?disabled=${fest} @click=${async () => { if (await frage("Von vorn beginnen?", "Die Aufzeichnungen dieses Probelaufs werden gelöscht.", "Von vorn", { rot: true })) s({ probelauf: true }, "Der Probelauf beginnt neu"); }}>Probelauf von vorn beginnen</button>`
+          : html`<section class="k"><h2>Probelauf</h2><p class="m">Der Server schaut ${p.von} Tage lang zu und schreibt auf, wann er ausgefahren wäre. Er bewegt dabei nichts. Danach entscheidest du.</p><button class="b h voll" style="margin-top:12px" ?disabled=${fest || !da} @click=${async () => { if (await s({ probelauf: true }, "Der Probelauf läuft")) geh("markise"); }}>Probelauf starten</button></section>`}</div></div>`;
   }
   private verlauf(m: any) {
     const name = (f: any) => f.ziel === 0 ? "Eingefahren" : f.ziel === 100 ? "Ausgefahren" : `Auf ${f.ziel} % gefahren`;
     const zusatz: Record<string, string> = { laeuft: "fährt gerade", fehlt: "nicht angekommen", gestoppt: "unterwegs angehalten", abgebrochen: "abgebrochen", offen: "ohne Rückmeldung" };
-    return html`<section class="k"><h2>Was sie getan hat</h2>${m.verlauf.length ? m.verlauf.slice(0, 8).map((f: any) => { const s = f.wer === "Server", g = s ? f.grund : f.wer === "Hand" ? "am Schalter oder in Home Assistant" : `von ${f.wer}`;
-      return html`<div class="z">${glas(f.stand === "fehlt" ? "achtung" : s ? "schild" : "person", f.stand === "fehlt" ? ORANGE : s ? GRUEN : "", 36)}<div class="w1"><b>${name(f)}${zusatz[f.stand] ? html`<span class="mm">${zusatz[f.stand]}${f.text ? `: ${f.text}` : ""}</span>` : nothing}</b><span class="mm">${wann(f.zeit)}${g ? ` · ${g}` : ""}</span></div></div>`; }) : html`<p class="m">Noch nichts. Hier steht jede Fahrt mit ihrem Grund.</p>`}</section>`;
+    return html`<section class="k spaet"><h2>Was sie getan hat</h2>${m.verlauf.length ? m.verlauf.slice(0, 6).map((f: any) => { const s = f.wer === "Server", g = s ? f.grund : f.wer === "Hand" ? "am Schalter oder in Home Assistant" : `von ${f.wer}`;
+      return html`<div class="z">${glas(f.stand === "fehlt" ? "achtung" : f.art === "schatten" ? "sonne" : s ? "schild" : "person", f.stand === "fehlt" ? ORANGE : s ? GRUEN : "", 36)}<div class="w1"><b>${name(f)}${zusatz[f.stand] ? html`<span class="mm">${zusatz[f.stand]}${f.text ? `: ${f.text}` : ""}</span>` : nothing}</b><span class="mm">${wann(f.zeit)}${g ? ` · ${g}` : ""}</span></div></div>`; }) : html`<p class="m">Noch nichts. Hier steht jede Fahrt mit ihrem Grund.</p>`}</section>`;
   }
 
   // ---- Fahrprobe
@@ -149,6 +196,14 @@ class Markise extends Seite {
   }
 }
 customElements.define("sw-markise", Markise);
+
+/** Am Wandtablet: wo sie steht, und einfahren mit einem Tipp. */
+export function markisenWand(s: Seite, d: any) {
+  const m = d?.bereit ? d.lage.liste.filter((x: any) => x.probe).sort((a: any, b: any) => +b.not - +a.not || +draussen(b) - +draussen(a))[0] : null;
+  if (!m) return nothing;
+  return html`<section class="k wandmarkise ${m.not ? "not" : ""}"><a class="blank r w1" href="/markise" @click=${weg("markise")}>${glas("markise", m.stand.da ? "" : GRAU, 46)}<div class="w1"><b>${m.titel}</b><span class="mm">${m.satz}</span></div></a>
+    ${m.stand.da && m.stand.drin !== true ? html`<button class="b h" ?disabled=${s.tut} @click=${() => fahr(s, m, 0)}>Einfahren</button>` : nothing}</section>`;
+}
 
 /** Kleine Karte für die Startseite. */
 export function markisenKarte(d: any) {

@@ -60,6 +60,11 @@ SCHRITTE = [
     CREATE TABLE fahrt(id INTEGER PRIMARY KEY, zeit INTEGER NOT NULL, platz TEXT NOT NULL, ziel INTEGER NOT NULL, wer TEXT NOT NULL, grund TEXT NOT NULL DEFAULT '', stand TEXT NOT NULL, text TEXT NOT NULL DEFAULT '');
     CREATE INDEX fahrt_zeit ON fahrt(platz, zeit);
     """,
+    """
+    ALTER TABLE fahrt ADD COLUMN art TEXT NOT NULL DEFAULT '';
+    CREATE TABLE probelauf(id INTEGER PRIMARY KEY, zeit INTEGER NOT NULL, platz TEXT NOT NULL, ziel INTEGER NOT NULL, grund TEXT NOT NULL DEFAULT '', art TEXT NOT NULL DEFAULT '');
+    CREATE INDEX probelauf_zeit ON probelauf(platz, zeit);
+    """,
 ]
 
 

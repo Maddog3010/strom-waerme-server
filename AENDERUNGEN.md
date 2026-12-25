@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.1.11
+
+- Neu: Beschatten. Scheint die Sonne auf deine Terrasse und ist es ruhig, fährt der Server die Markise aus und danach wieder ein. Dafür braucht er einen eigenen Windmesser.
+- Neu: Probelauf. Der Server schreibt mindestens 14 Tage lang auf, was er getan hätte, und stellt daneben, was du getan hast. Erst danach lässt sich das Beschatten einschalten.
+- Neu: Sonne auf der Terrasse. Du sagst, wohin sie zeigt, der Server rechnet die Zeiten für jeden Tag aus.
+- Neu: Fährst du selbst, hältst du die Markise bis zum nächsten Morgen in der Hand. Der Schutz läuft weiter.
+- Neu: Misst deine Wetterstation Sonnenstrahlung oder Helligkeit, zählt dieser Wert statt der Wolken aus der Vorhersage.
+- Neu: Die Markise steht auf der Startseite am Wandtablet. Einfahren geht dort mit einem Tipp.
+
 ## 0.1.10
 
 - Neu: Modul Markise. Der Server fährt deine Markise aus Home Assistant ein, bevor Böen, Gewitter oder Regen ihr schaden, und abends bei Sonnenuntergang.

@@ -30,7 +30,7 @@ export function hinweise(w: any, e: any, stand: Stand, m: any = null): Hinweis[]
   for (const x of m?.liste ?? []) {
     const n = x.naechste, g = x.gruende.find((y: any) => y.hart), mehr = m.liste.length > 1 ? x.name : "Markise";
     if (x.not) r.push({ id: "mk" + x.platz, stufe: 25, farbe: "#f87171", bild: "markise", titel: x.titel, text: x.satz, art: mehr, ziel: "markise" });
-    else if (x.probe && x.stand.drin === false && !g && n?.hart && n.los < Date.now() / 1000 + 3 * 3600) r.push({ id: "mw" + x.platz, stufe: 7, farbe: ORANGE, bild: "wind", titel: `${n.was} ab ${uhr(n.ab)}`, text: x.stufe === "schuetzen" ? `Der Server fährt sie um ${uhr(n.los)} ein.` : "Fahre sie bitte vorher ein.", art: mehr, ziel: "markise" });
+    else if (x.probe && x.stand.drin === false && !g && n?.hart && n.los < Date.now() / 1000 + 3 * 3600) r.push({ id: "mw" + x.platz, stufe: 7, farbe: ORANGE, bild: "wind", titel: `${n.was} ab ${uhr(n.ab)}`, text: x.stufe !== "knoepfe" ? `Der Server fährt sie um ${uhr(n.los)} ein.` : "Fahre sie bitte vorher ein.", art: mehr, ziel: "markise" });
     else if (!x.probe && admin) r.push({ id: "mp" + x.platz, stufe: 5, farbe: BLAU, bild: "markise", titel: "Es fehlt noch die Fahrprobe", text: `${x.name} ist noch nicht geschützt.`, art: "Markise", ziel: "markise/probe/" + x.platz });
   }
   if (stand.antworten) r.push({ id: "t", stufe: 3, farbe: BLAU, bild: "brief", titel: "Neue Antwort", text: "auf dein Ticket", art: "Hilfe", ziel: "tickets" });

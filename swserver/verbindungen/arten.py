@@ -32,7 +32,8 @@ ARTEN: dict[str, dict] = {
         "temp": TEMP, "feuchte": FEUCHTE, "wind": r("Wind", "wind_speed", r"mittel|average|avg|wind ?speed|windgeschw", r"böe|boee|gust|max|spitze"),
         "boeen": r("Böen", "wind_speed", r"böe|boee|gust|spitze", pflicht=True), "richtung": r("Windrichtung", "wind_direction"),
         "regenrate": r("Regen jetzt", "precipitation_intensity"), "regensumme": r("Regen heute", "precipitation", r"tag|heute|day|daily|today", r"monat|month|jahr|year|woche|week|total|gesamt"),
-        "druck": r("Luftdruck", "atmospheric_pressure pressure", r"rel|sea|meeres", r"abs")}},
+        "druck": r("Luftdruck", "atmospheric_pressure pressure", r"rel|sea|meeres", r"abs"),
+        "sonne": r("Sonnenstärke", "irradiance illuminance", r"solar|sonne|strahlung|außen|aussen|outdoor", r"innen|indoor|inside|wohn|tag|max|\buv\b")}},
     "regenmelder": {"titel": "Regenmelder", "bild": "tropfen", "module": ["Wetter", "Rollläden", "Garten"], "rollen": {
         "nass": r("Es regnet", "moisture", r"regen|rain", bereich="binary_sensor"), "regenrate": r("Regen jetzt", "precipitation_intensity"),
         "regensumme": r("Regen heute", "precipitation", r"tag|heute|day|daily|today", r"monat|month|jahr|year|woche|week|total|gesamt")}},
@@ -213,6 +214,15 @@ def kurz(art: str, zu: dict[str, str], ent: dict[str, dict]) -> str:
     if zu.get("nass") in ent and (v := wert(ent[zu["nass"]])[0]) is not None:
         return "gerade nass" if v else "gerade trocken"
     return ""
+
+
+def sonnenstaerke(ent: list[dict]) -> int | None:
+    """Was ein Sensor misst, in W/m². Helligkeit in Lux wird grob umgerechnet, das genügt für „scheint sie oder nicht“."""
+    e = next((x for x in ent if x["e"] == ordne("wetterstation", ent).get("sonne")), None)
+    v, ein = wert(e) if e else (None, "")
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return None
+    return round(v / 120 if ein == "lx" else v * 1000 / 120 if ein == "klx" else v) if ein in ("lx", "klx", "W/m²") else None
 
 
 def ist_tor(e: dict) -> bool:

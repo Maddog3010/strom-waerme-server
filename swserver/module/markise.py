@@ -1,26 +1,28 @@
 """Markise: fahren, prüfen und schützen.
 
 Nur diese Datei darf etwas bewegen, und nur den Antrieb, der auf einem Platz des Moduls sitzt. Im Zweifel fährt sie ein:
-Einmal zu viel kostet Schatten, einmal zu wenig die Markise. Ausfahren tut in dieser Version nur ein Mensch.
+Einmal zu viel kostet Schatten, einmal zu wenig die Markise. Von selbst fährt sie nur aus, wenn ein Admin das nach dem Probelauf freigibt.
 """
 from __future__ import annotations
 
 import asyncio
 import datetime as dt
 import logging
+import math
 import time
 
 from ..verbindungen import arten, radar
 from ..verbindungen.dienst import Stoerung
 from . import gefahren as gf
 from . import wetter
-from .stromwaechter import sonnenhoehe
+from .energie import sonnenhoehe, sonnenstand
 
 LOG = logging.getLogger("stromwaerme.markise")
 PLAETZE = ("antrieb", "antrieb2", "antrieb3")
 ERBT = {"vorhersage": "vorhersage", "wind": "station", "regen": "regen"}      # ist der Platz frei, gilt der aus dem Modul Wetter
 KLASSEN = {"0": 20, "1": 28, "2": 38, "3": 49, "?": 28}                      # Windwiderstandsklasse nach DIN EN 13561, höchste Geschwindigkeit in km/h
-VORGABE = {"klasse": "?", "grenze": 28, "stufe": "knoepfe", "regen": True, "gewitter": True, "abend": True, "raus": "", "um": False, "e": ""}
+VORGABE = {"klasse": "?", "grenze": 28, "stufe": "knoepfe", "regen": True, "gewitter": True, "abend": True, "raus": "", "um": False, "e": "",
+           "richtung": -1, "hoehe": 5, "warm": 18, "weit": 100}
 HALT, STELLUNG = 8, 4                                                         # Fähigkeiten eines Antriebs in Home Assistant
 VORLAUF, OHNE_WINDMESSER, GEWITTER = 1800, 3600, 3600
 PRUEFEN, SPAETESTENS, OHNE_MELDUNG = 120, 240, 60                             # Sekunden, bis eine Fahrt angekommen sein muss
@@ -28,6 +30,13 @@ BLIND = 1800                                                                  # 
 NOCHMAL = 600
 FROST = 3
 PROBE_DAUER = 2.5
+# Beschatten
+SEITE = 80                                                                    # so weit seitlich darf die Sonne stehen, in Grad
+PROBELAUF, MIT_SONNE = 14, 3                                                  # Tage, bis er selbst ausfahren darf, und wie viele davon Schatten gebraucht hätten
+RUHIG = .75                                                                   # Ausfahren nur mit Abstand zur Grenze
+KLAR, TRUEB, NACH_WIND, FAHRTEN, LOHNT = 600, 1800, 1800, 6, 2700
+STARK, SCHWACH, FREI, DICHT = .55, .35, 50, 80                                # Anteil eines wolkenlosen Himmels, ohne Sensor zählen die Wolken in %
+WIND_FRISCH = 10800
 ANGEKOMMEN = "NOT (stand='fehlt' OR (ziel=0 AND stand IN ('gestoppt','abgebrochen')))"      # unterwegs angehalten heißt: noch draußen
 
 
@@ -38,6 +47,9 @@ class Markise:
         self.fertig: dict[str, float] = {}
         self.sperre: dict[str, float] = {}
         self.gesehen: dict[str, float] = {}         # letzter Zeitpunkt mit irgendeinem verlässlichen Wetterwert
+        self.klar: dict[tuple, float] = {}          # seit wann die Sonne da ist
+        self.trueb: dict[tuple, float] = {}         # seit wann sie weg ist
+        self._bogen: dict[tuple, list] = {}
 
     # ---- Einstellungen je Antrieb
     def _geraet(self, p: str) -> dict | None:
@@ -74,11 +86,34 @@ class Markise:
                     raise Stoerung("Diese Einstellung geht nicht.")
                 neu[n] = d[n]
         if "stufe" in d:
-            if d["stufe"] not in ("knoepfe", "schuetzen"):
-                raise Stoerung("Diese Stufe gibt es noch nicht.")
-            if d["stufe"] == "schuetzen" and not e["raus"]:
+            if d["stufe"] not in ("knoepfe", "schuetzen", "beschatten"):
+                raise Stoerung("Diese Stufe gibt es nicht.")
+            if d["stufe"] != "knoepfe" and not e["raus"]:
                 raise Stoerung("Mach zuerst die Fahrprobe. Sonst weiß der Server nicht, wo „ein“ ist.")
+            if d["stufe"] == "beschatten" and e["stufe"] != "beschatten":
+                if e["richtung"] < 0:
+                    raise Stoerung("Sag dem Server zuerst, wohin deine Terrasse zeigt.")
+                if not self._quelle("wind").get("geraet"):
+                    raise Stoerung("Von selbst ausfahren braucht einen eigenen Windmesser.")
+                if not self.probelauf(p, time.time())["fertig"]:
+                    raise Stoerung("Der Probelauf ist noch nicht zu Ende.")
+                if d.get("allein") is not True:
+                    raise Stoerung("Schalte zuerst die Regel ab, die deine Markise bisher ausfährt.")
+                self.sp.setze("markise.hand." + p, None)
             neu["stufe"] = d["stufe"]
+        for n, werte in (("richtung", range(0, 360, 45)), ("hoehe", (5, 15, 25, 35)), ("warm", (5, 10, 15, 18, 20, 22, 25)), ("weit", range(30, 101, 10))):
+            if n in d:
+                if type(d[n]) is not int or d[n] not in werte:
+                    raise Stoerung("Diese Einstellung geht nicht.")
+                neu[n] = d[n]
+        if "probelauf" in d:
+            if d["probelauf"] is not True or not e["raus"] or (neu.get("richtung", e["richtung"]) < 0):
+                raise Stoerung("Sag dem Server zuerst, wohin deine Terrasse zeigt.")
+            self.sp.tu("DELETE FROM probelauf WHERE platz=?", p)
+            self.sp.setze("markise.lauf." + p, {"seit": int(time.time()), "e": e["e"], "raus": False})
+            self.k.p.schreib(wer, "markise", "Probelauf gestartet", self._geraet(p)["name"])
+        if d.get("weiter") is True:
+            self.sp.setze("markise.hand." + p, None)
         self._merke(p, **neu)
         name = self._geraet(p)["name"]
         if "grenze" in neu and neu["grenze"] != e["grenze"]:
@@ -88,7 +123,7 @@ class Markise:
                     self.k.meldestelle.erinnerung(x["id"], {"grenze": neu["grenze"]})
                     self.k.p.schreib("Server", "markise", "Erinnerung an die Windgrenze angepasst", x["text"])
         if "stufe" in neu and neu["stufe"] != e["stufe"]:
-            self.k.p.schreib(wer, "markise", "Der Server schützt die Markise" if neu["stufe"] == "schuetzen" else "Der Server fährt nichts mehr von selbst", name)
+            self.k.p.schreib(wer, "markise", {"schuetzen": "Der Server schützt die Markise", "beschatten": "Der Server beschattet und schützt"}.get(neu["stufe"], "Der Server fährt nichts mehr von selbst"), name)
         self.k.melde("markise")
 
     def _muss(self, p: str) -> None:
@@ -179,7 +214,7 @@ class Markise:
         return {"fertig": True, "naechste": ""}
 
     # ---- Fahren
-    async def fahre(self, p: str, ziel: int, wer: str, grund: str = "", hart: bool = False, trotz: bool = False, versuch: int = 1) -> None:
+    async def fahre(self, p: str, ziel: int, wer: str, grund: str = "", hart: bool = False, trotz: bool = False, art: str = "") -> None:
         """ziel: 0 ist ganz ein, 100 ganz aus."""
         self._muss(p)
         jetzt, e, s = time.time(), self.e(p), self.stand(p)
@@ -192,17 +227,16 @@ class Markise:
         weiter = ziel > (s["pos"] if s["pos"] is not None else 0 if s["drin"] else 100) or (ziel == 100 and not s["drin"] is False)
         if weiter:
             g = self.gruende(p, jetzt)
-            if h := next((x for x in g if x["hart"] and (x["art"] == "boe" or e["stufe"] == "schuetzen" or not trotz)), None):
+            if h := next((x for x in g if x["hart"] and (x["art"] == "boe" or e["stufe"] != "knoepfe" or not trotz)), None):
                 raise Stoerung(f"Gerade nicht: {h['text']}.")
             if (g or self.frost()) and not trotz:
                 raise Stoerung(f"{g[0]['text'] if g else self.frost()}.")
-            morgen = dt.datetime.fromtimestamp(jetzt, self.k.e.zone).replace(hour=5, minute=0, second=0, microsecond=0)
-            if morgen.timestamp() <= jetzt:
-                morgen += dt.timedelta(days=1)
-            self._trotz(p, [x["art"] for x in g if not x["hart"]], int(morgen.timestamp()))
+            self._trotz(p, [x["art"] for x in g if not x["hart"]], int(self._morgen(jetzt)))
+        if not art:
+            self._von_hand(p, jetzt)
         self._beende(p, "abgebrochen")
-        i = self.sp.tu("INSERT INTO fahrt(zeit, platz, ziel, wer, grund, stand) VALUES(?,?,?,?,?,'laeuft')", int(jetzt), p, ziel, wer, grund).lastrowid
-        self.auftrag[p] = {"ziel": ziel, "zeit": jetzt, "versuch": versuch, "hart": hart, "grund": grund, "fahrt": i, "wer": wer, "von": s["pos"]}
+        i = self.sp.tu("INSERT INTO fahrt(zeit, platz, ziel, wer, grund, stand, art) VALUES(?,?,?,?,?,'laeuft',?)", int(jetzt), p, ziel, wer, grund, art).lastrowid
+        self.auftrag[p] = {"ziel": ziel, "zeit": jetzt, "versuch": 1, "hart": hart, "grund": grund, "fahrt": i, "wer": wer, "von": s["pos"]}
         self.k.p.schreib(wer, "markise", {0: "Markise fährt ein", 100: "Markise fährt aus"}.get(ziel, f"Markise fährt auf {ziel} %"), grund or self._geraet(p)["name"])
         self.k.melde("markise")
         try:
@@ -224,6 +258,7 @@ class Markise:
         if not self.stand(p)["halt"]:
             raise Stoerung("Dein Antrieb lässt sich nicht anhalten.")
         await self._befehl(p, "stop")
+        self._von_hand(p, time.time())
         self._beende(p, "gestoppt")
         self.k.p.schreib(wer, "markise", "Markise angehalten", self._geraet(p)["name"])
         self.k.melde("markise")
@@ -233,6 +268,14 @@ class Markise:
             self.sp.tu("UPDATE fahrt SET stand=?, text=? WHERE id=?", stand, text, a["fahrt"])
             self.fertig[p] = time.time()
             self.k.melde("markise")
+
+    def _von_hand(self, p: str, jetzt: float) -> None:
+        """Wer selbst fährt, hat bis zum nächsten Morgen um fünf das Sagen über den Schatten."""
+        self.sp.setze("markise.hand." + p, int(self._morgen(jetzt)))
+
+    def _morgen(self, jetzt: float) -> float:
+        m = dt.datetime.fromtimestamp(jetzt, self.k.e.zone).replace(hour=5, minute=0, second=0, microsecond=0)
+        return (m if m.timestamp() > jetzt else m + dt.timedelta(days=1)).timestamp()
 
     def _trotz(self, p: str, was: list[str], bis: int) -> None:
         self.sp.setze("markise.trotz." + p, {"arten": was, "bis": bis} if was else None)
@@ -245,15 +288,18 @@ class Markise:
     def umwelt(self, jetzt: float) -> dict:
         dwd = self.k.verb.laufend.get("dwd") if self._quelle("vorhersage").get("dienst") == "dwd" else None
         s = dwd.stunde(jetzt) if dwd else None
-        wind = nass = rate = None
+        wind = nass = rate = sonne = None
         for n in ("wind", "regen"):
             if i := self._quelle(n).get("geraet"):
                 g = self.k.verb.geraet(i)
                 w = self.k.verb.werte(g)
                 if n == "wind":
+                    ent = [x for x in self.k.verb.ha.entitaeten(g["fremd"]) if x["id"] in self.k.verb.ha.live] if self.k.verb.ha and self.k.verb.ha.leitung else []
+                    sonne = arten.sonnenstaerke(ent)
+                    frisch = jetzt - max((x["zeit"] for x in ent), default=0) < WIND_FRISCH      # eine tote Station meldet ewig denselben Wert
                     for x in (w.get("boeen"), w.get("wind")):
                         if x and isinstance(x["wert"], (int, float)) and not (dwd and wetter.unglaubwuerdig("boeen", x["wert"], dwd, s)):
-                            wind = {"wert": round(x["wert"]), "von": g["name"], "eigen": True}
+                            wind = {"wert": round(x["wert"]), "von": g["name"], "eigen": True, "frisch": frisch}
                             break
                 if (x := w.get("nass")) and isinstance(x["wert"], bool):
                     nass = x["wert"]
@@ -263,7 +309,7 @@ class Markise:
             wind = {"wert": round(v), "von": dwd.mess_ort["name"], "eigen": False}
         ra = radar.regen(dwd.radar["bilder"], jetzt) if dwd and dwd.radar and jetzt - dwd.radar["stand"] < 2700 else None
         return {"wind": wind, "nass": bool(nass) or bool(rate), "melder": nass is not None or rate is not None, "radar": ra, "stunden": [x for x in dwd.stunden if x["zeit"] > jetzt] if dwd else [],
-                "warnungen": [w for w in dwd.warnungen if not w["bis"] or w["bis"] > jetzt] if dwd else [], "temp": s.get("temp") if s else None, "vorhersage": bool(dwd and dwd.stunden and dwd.a_vor.frisch)}
+                "warnungen": [w for w in dwd.warnungen if not w["bis"] or w["bis"] > jetzt] if dwd else [], "temp": s.get("temp") if s else None, "wolken": s.get("wolken") if s else None, "sonne": sonne, "vorhersage": bool(dwd and dwd.stunden and dwd.a_vor.frisch)}
 
     def frost(self) -> str:
         t = self.umwelt(time.time())["temp"]
@@ -342,8 +388,10 @@ class Markise:
             s = self.stand(p)
             self._pruefe(p, s, jetzt)
             self._hand(p, s, u, jetzt)
-            if e["stufe"] == "schuetzen":
+            if e["stufe"] != "knoepfe":
                 self._schuetze(p, s, u, jetzt)
+            if e["richtung"] >= 0:
+                self._beschatte(p, s, e, u, jetzt)
 
     def _angekommen(self, s: dict, a: dict) -> bool:
         if not s["da"] or not s["sicher"] or s["faehrt"]:
@@ -403,9 +451,9 @@ class Markise:
             weiter = (s["pos"] or 0) > (alt["pos"] or 0) if s["pos"] is not None and alt["pos"] is not None else not s["drin"]
             ziel = 0 if s["drin"] else s["pos"] if s["pos"] is not None else 100
             self.sp.tu("INSERT INTO fahrt(zeit, platz, ziel, wer, grund, stand) VALUES(?,?,?,'Hand','','ok')", int(jetzt), p, ziel)
+            self._von_hand(p, jetzt)
             if weiter:
-                morgen = dt.datetime.fromtimestamp(jetzt, self.k.e.zone).replace(hour=5, minute=0, second=0, microsecond=0)
-                self._trotz(p, [x["art"] for x in self.gruende(p, jetzt, u) if not x["hart"]], int((morgen if morgen.timestamp() > jetzt else morgen + dt.timedelta(days=1)).timestamp()))
+                self._trotz(p, [x["art"] for x in self.gruende(p, jetzt, u) if not x["hart"]], int(self._morgen(jetzt)))
         self.k.melde("markise")
 
     def _schuetze(self, p: str, s: dict, u: dict, jetzt: float) -> None:
@@ -426,7 +474,7 @@ class Markise:
 
         async def los() -> None:
             try:
-                await self.fahre(p, 0, "Server", g["text"], hart=g["hart"])
+                await self.fahre(p, 0, "Server", g["text"], hart=g["hart"], art=g["art"])
             except Stoerung as err:
                 self.sperre[p] = time.time() + 60
                 LOG.warning("Markise: %s", err)
@@ -436,15 +484,170 @@ class Markise:
         self.sperre[p] = jetzt + 10                                    # bis der Befehl draußen ist
         self.k.starte(los())
 
+    # ---- Beschatten
+    def terrasse(self, e: dict, von: float, bis: float) -> list[list[int]]:
+        """Wann die Sonne auf die Terrasse scheint, wenn keine Wolke im Weg ist."""
+        if not (o := self.k.verb.ort) or e["richtung"] < 0:
+            return []
+        n = (o["lat"], o["lon"], e["richtung"], e["hoehe"], int(von), int(bis))
+        if n not in self._bogen:
+            r = []
+            for t in range(int(von), int(bis), 300):
+                if self._trifft(o, e, t):
+                    if r and r[-1][1] == t:
+                        r[-1][1] = t + 300
+                    else:
+                        r.append([t, t + 300])
+            if len(self._bogen) > 12:
+                self._bogen.clear()
+            self._bogen[n] = r
+        return self._bogen[n]
+
+    def _trifft(self, o: dict, e: dict, t: float) -> bool:
+        hoch, az = sonnenstand(o["lat"], o["lon"], t)
+        return hoch >= e["hoehe"] and abs((az - e["richtung"] + 180) % 360 - 180) <= SEITE
+
+    def _heute(self, jetzt: float) -> tuple[float, float]:
+        von = dt.datetime.fromtimestamp(jetzt, self.k.e.zone).replace(hour=0, minute=0, second=0, microsecond=0)
+        return von.timestamp(), (von + dt.timedelta(days=1)).timestamp()
+
+    def _sonne_bis(self, e: dict, jetzt: float) -> int:
+        """Bis wann die Sonne noch auf der Terrasse ist. 0 heißt: gerade gar nicht."""
+        return next((b for a, b in self.terrasse(e, *self._heute(jetzt)) if a <= jetzt < b), 0)
+
+    def _hell(self, u: dict, jetzt: float, war: bool) -> bool | None:
+        """Scheint sie? Zwischen den beiden Schwellen bleibt es, wie es war. None: Niemand weiß es."""
+        if u.get("sonne") is not None and (o := self.k.verb.ort) and (hoch := sonnenhoehe(o["lat"], o["lon"], jetzt)) > 4:
+            return u["sonne"] >= (SCHWACH if war else STARK) * 990 * math.sin(math.radians(hoch)) ** 1.15      # bei tiefer Sonne kommt auch ohne Wolken wenig an
+        return None if u.get("wolken") is None else u["wolken"] <= (DICHT if war else FREI)
+
+    def hindernis(self, p: str, e: dict, u: dict, jetzt: float, probe: bool) -> str:
+        """Warum er gerade nicht ausfährt. Leer heißt: Es passt alles."""
+        w = u["wind"]
+        if not w or not w["eigen"]:
+            return "Der eigene Windmesser liefert keinen Wert"
+        if not w.get("frisch", True):
+            return "Der Windmesser hat sich seit Stunden nicht gerührt"
+        if not u["vorhersage"]:
+            return "Die Vorhersage fehlt gerade"
+        if not (bis := self._sonne_bis(e, jetzt)):
+            return "Auf der Terrasse ist gerade keine Sonne"
+        if bis - jetzt < LOHNT:
+            return "Die Sonne ist gleich weg von der Terrasse"
+        if not (h := self._hell(u, jetzt, False)):
+            return "Es ist unbekannt, ob die Sonne scheint" if h is None else "Zu viele Wolken" if u.get("sonne") is None else "Die Sonne ist zu schwach"
+        if u["temp"] is None or u["temp"] < e["warm"]:
+            return f"Es ist kühler als {e['warm']} °C" if u["temp"] is not None else "Die Temperatur fehlt gerade"
+        if g := self.gruende(p, jetzt, u):
+            return g[0]["text"]
+        ruhig = e["grenze"] * RUHIG
+        if w["wert"] > ruhig:
+            return f"Böe {w['wert']} km/h, er fährt nur bis {ruhig:.0f} km/h aus"
+        if (b := max((x["boeen"] or 0 for x in u["stunden"] if x["zeit"] - 3600 < jetzt + 3600), default=0)) > ruhig:
+            return f"Gleich kommen Böen bis {b:.0f} km/h"
+        ra = u["radar"]
+        if any((x["regen"] or 0) >= .1 for x in u["stunden"] if x["zeit"] - 3600 < jetzt + 3600) or (ra and ra["art"] == "kommt"):
+            return "Regen ist in Sicht"
+        if (x := next(iter(self._kommt(e, u, jetzt)), None)) and x["los"] < jetzt + LOHNT:
+            return f"{x['was']} ab {self._uhr(x['ab'], jetzt)}"
+        tab, extra = ("probelauf", "") if probe else ("fahrt", " AND wer='Server'")
+        if z := self.sp.eine(f"SELECT zeit FROM {tab} WHERE platz=? AND zeit>? AND ziel=0 AND art IN ('boe','wind','gewitter'){extra} ORDER BY id DESC LIMIT 1", p, int(jetzt) - NACH_WIND):
+            return f"Nach dem Wind wartet er noch bis {self._uhr(z['zeit'] + NACH_WIND, jetzt)}"
+        if self.sp.eine(f"SELECT COUNT(*) n FROM {tab} WHERE platz=? AND zeit>=? AND art='schatten'{extra}", p, int(self._heute(jetzt)[0]))["n"] >= FAHRTEN:
+            return f"Er ist heute schon {FAHRTEN}-mal gefahren"
+        return ""
+
+    def _wunsch(self, p: str, e: dict, u: dict, jetzt: float, draussen: bool, probe: bool) -> tuple[int | None, str]:
+        """Was er für den Schatten tun will: ausfahren, einfahren oder nichts, und warum."""
+        n = (p, probe)
+        if not draussen:
+            self.trueb.pop(n, None)
+            if h := self.hindernis(p, e, u, jetzt, probe):
+                self.klar.pop(n, None)
+                return None, h
+            if jetzt - self.klar.setdefault(n, jetzt) < KLAR:
+                return None, "Die Sonne ist da. Er wartet zehn Minuten, ob es so bleibt"
+            return e["weit"], f"Sonne auf der Terrasse, Böen {u['wind']['wert']} km/h"
+        self.klar.pop(n, None)
+        if not self._sonne_bis(e, jetzt):
+            return 0, "Die Sonne ist weg von der Terrasse"
+        if self._hell(u, jetzt, True) is False:
+            if jetzt - self.trueb.setdefault(n, jetzt) >= TRUEB:
+                return 0, "Seit einer halben Stunde scheint die Sonne nicht mehr"
+        else:
+            self.trueb.pop(n, None)
+        return None, ""
+
+    def _hand_bis(self, p: str, jetzt: float) -> int:
+        b = self.sp.wert("markise.hand." + p) or 0
+        return b if b > jetzt else 0
+
+    def _beschatte(self, p: str, s: dict, e: dict, u: dict, jetzt: float) -> None:
+        if e["stufe"] != "beschatten":
+            return self._laufe(p, e, u, jetzt)
+        if not s["da"] or s["faehrt"] or s["drin"] is None or p in self.auftrag or self._hand_bis(p, jetzt) or jetzt < self.sperre.get(p, 0):
+            self.klar.pop((p, False), None)
+            return None
+        ziel, warum = self._wunsch(p, e, u, jetzt, not s["drin"], False)
+        if ziel is None:
+            return None
+        self.sperre[p] = jetzt + 10
+
+        async def los() -> None:
+            try:
+                await self.fahre(p, ziel if s["stellung"] or not ziel else 100, "Server", warum, art="schatten")
+            except Stoerung as err:
+                self.sperre[p] = time.time() + NOCHMAL
+                LOG.warning("Markise: %s", err)
+        self.k.starte(los())
+        return None
+
+    def _laufe(self, p: str, e: dict, u: dict, jetzt: float) -> None:
+        """Der Probelauf: dieselben Regeln, nur schreibt er auf, statt zu fahren."""
+        l = self.sp.wert("markise.lauf." + p)
+        if not l or l["e"] != e["e"]:
+            return
+        ziel, warum, art = None, "", "schatten"
+        if l["raus"] and (g := next(iter(self.gruende(p, jetzt, u)), None)):
+            ziel, warum, art = 0, g["text"], g["art"]
+        else:
+            ziel, warum = self._wunsch(p, e, u, jetzt, l["raus"], True)
+        if ziel is None:
+            return
+        self.sp.tu("INSERT INTO probelauf(zeit, platz, ziel, grund, art) VALUES(?,?,?,?,?)", int(jetzt), p, ziel, warum, art)
+        self.sp.setze("markise.lauf." + p, {**l, "raus": bool(ziel)})
+        self.k.melde("markise")
+
+    def probelauf(self, p: str, jetzt: float) -> dict:
+        """Wie weit er ist, und je Tag: was der Server getan hätte und was du getan hast."""
+        l, e = self.sp.wert("markise.lauf." + p), self.e(p)
+        if not l or l["e"] != e["e"]:
+            return {"an": False, "fertig": False, "tage": 0, "von": PROBELAUF, "sonne": 0, "braucht": MIT_SONNE, "liste": []}
+        tag = lambda t: dt.datetime.fromtimestamp(t, self.k.e.zone).date()  # noqa: E731
+        er: dict = {}
+        for x in self.sp.alle("SELECT zeit, ziel, grund FROM probelauf WHERE platz=? AND zeit>=? ORDER BY id", p, l["seit"]):
+            a = er.setdefault(tag(x["zeit"]), [])
+            if x["ziel"]:
+                a.append([x["zeit"], 0, ""])
+            elif a and not a[-1][1]:
+                a[-1][1:] = [x["zeit"], x["grund"]]
+        tage = (tag(jetzt) - tag(l["seit"])).days
+        liste = []
+        for d in sorted((d for d, a in er.items() if a), reverse=True)[:7]:
+            von = dt.datetime.combine(d, dt.time(), self.k.e.zone).timestamp()
+            liste.append({"tag": d.isoformat(), "er": er[d], "du": self._draussen(p, von, min(jetzt, von + 86400))})
+        sonne = sum(1 for a in er.values() if a)
+        return {"an": True, "fertig": tage >= PROBELAUF and sonne >= MIT_SONNE, "tage": min(tage, PROBELAUF), "von": PROBELAUF, "sonne": min(sonne, MIT_SONNE), "braucht": MIT_SONNE, "liste": liste}
+
     # ---- Für die Seite
     def _verlauf(self, p: str, jetzt: float) -> list[dict]:
-        return self.sp.alle("SELECT zeit, ziel, wer, grund, stand, text FROM fahrt WHERE platz=? AND zeit>? ORDER BY id DESC LIMIT 12", p, int(jetzt) - 30 * 86400)
+        return self.sp.alle("SELECT zeit, ziel, wer, grund, stand, text, art FROM fahrt WHERE platz=? AND zeit>? ORDER BY id DESC LIMIT 12", p, int(jetzt) - 30 * 86400)
 
     def _draussen(self, p: str, von: float, jetzt: float) -> list[list[int]]:
         """Wann sie heute draußen war, für das Bild vom Tag."""
-        vor = self.sp.eine("SELECT ziel FROM fahrt WHERE platz=? AND zeit<=? AND " + ANGEKOMMEN + " ORDER BY id DESC LIMIT 1", p, int(von))
+        vor = self.sp.eine("SELECT ziel FROM fahrt WHERE platz=? AND zeit<=? AND " + ANGEKOMMEN + " ORDER BY zeit DESC, id DESC LIMIT 1", p, int(von))
         r, ab = [], von if vor and vor["ziel"] else None
-        for f in self.sp.alle("SELECT zeit, ziel FROM fahrt WHERE platz=? AND zeit>? AND " + ANGEKOMMEN + " ORDER BY id", p, int(von)):
+        for f in self.sp.alle("SELECT zeit, ziel FROM fahrt WHERE platz=? AND zeit>? AND zeit<=? AND " + ANGEKOMMEN + " ORDER BY zeit, id", p, int(von), int(jetzt)):
             if f["ziel"] and ab is None:
                 ab = f["zeit"]
             elif not f["ziel"] and ab is not None:
@@ -453,7 +656,7 @@ class Markise:
         return r + ([[int(ab), int(jetzt)]] if ab is not None else [])
 
     def _worte(self, p: str, s: dict, e: dict, g: list[dict], n: dict | None, jetzt: float) -> tuple[str, str]:
-        schuetzt, h = e["stufe"] == "schuetzen", next((x for x in g if x["hart"]), None)
+        schuetzt, h = e["stufe"] != "knoepfe", next((x for x in g if x["hart"]), None)
         if not s["da"]:
             return "Keine Verbindung zum Antrieb", (f"{h['text']}. Fahre sie bitte von Hand ein." if h and s["drin"] is not True else "Der Server sieht gerade nicht, wo sie steht.")
         if p in self.auftrag or s["faehrt"]:
@@ -462,6 +665,10 @@ class Markise:
         if s["drin"]:
             if h:
                 return "Sie bleibt besser drin", h["text"] + "."
+            if e["stufe"] == "beschatten":
+                if self._hand_bis(p, jetzt):
+                    return "Sie ist drin", "Du hast selbst gefahren. Bis morgen früh lässt der Server sie in Ruhe."
+                return "Sie ist drin", (self.hindernis(p, e, self.umwelt(jetzt), jetzt, False) or "Die Sonne ist da. Er wartet zehn Minuten, ob es so bleibt") + "."
             if f := self.frost():
                 return "Sie ist drin", f + "."
             if g:
@@ -474,7 +681,7 @@ class Markise:
         if not n:
             return "Sie ist draußen", "Gerade steht nichts an."
         wann = self._uhr(n["los"], jetzt) if schuetzt else self._uhr(n["ab"], jetzt)
-        warum = {"abend": "Dann geht die Sonne unter", "regen": "Dann kommt Regen"}.get(n["art"]) or f"Ab {self._uhr(n['ab'], jetzt)}: {n['was']}"
+        warum = {"abend": "Dann geht die Sonne unter", "regen": "Dann kommt Regen", "sonne": "Dann ist die Sonne weg von der Terrasse"}.get(n["art"]) or f"Ab {self._uhr(n['ab'], jetzt)}: {n['was']}"
         return (f"Draußen bis {wann}", f"{warum}. Der Server fährt sie dann ein.") if schuetzt else ("Sie ist draußen", f"{warum}. Fahre sie bitte vorher ein.")
 
     def lage(self) -> dict:
@@ -485,14 +692,17 @@ class Markise:
         l = []
         for p in self.besetzt():
             e, s, g, n = self.e(p), self.stand(p), self.gruende(p, jetzt, u), self.naechste(p, jetzt, u)
+            if e["stufe"] == "beschatten" and s["drin"] is False and not self._hand_bis(p, jetzt) and (b := self._sonne_bis(e, jetzt)) and (not n or b < n["los"]):
+                n = {"art": "sonne", "ab": b, "los": b, "was": "Sonne ist weg", "hart": False}
             titel, satz = self._worte(p, s, e, g, n, jetzt) if e["raus"] else ("Fast fertig", "Es fehlt nur noch die Fahrprobe.")
             a = self.auftrag.get(p)
             faehrt = s["faehrt"] or (("rein" if a["ziel"] == 0 else "raus") if a else "")
-            l.append({"platz": p, "name": self._geraet(p)["name"], "stand": {**s, "faehrt": faehrt}, "stufe": e["stufe"], "probe": bool(e["raus"]), "klasse": e["klasse"], "grenze": e["grenze"], "regeln": {x: e[x] for x in ("regen", "gewitter", "abend")},
+            l.append({"platz": p, "name": self._geraet(p)["name"], "stand": {**s, "faehrt": faehrt}, "stufe": e["stufe"], "probe": bool(e["raus"]), "klasse": e["klasse"], "grenze": e["grenze"], "regeln": {x: e[x] for x in ("regen", "gewitter", "abend")}, "richtung": e["richtung"], "hoehe": e["hoehe"], "warm": e["warm"], "weit": e["weit"],
+                      "sonne": self.terrasse(e, von.timestamp(), bis.timestamp()), "hand": self._hand_bis(p, jetzt), "probelauf": self.probelauf(p, jetzt), "warum": self.hindernis(p, e, u, jetzt, e["stufe"] != "beschatten") if e["richtung"] >= 0 else "",
                       "gruende": g, "frost": self.frost() if not s["drin"] is False else "", "naechste": n, "titel": titel, "satz": satz, "verlauf": self._verlauf(p, jetzt), "draussen": self._draussen(p, von.timestamp(), jetzt),
                       "not": bool(e["raus"]) and s["drin"] is not True and any(x["hart"] for x in g) and (not s["da"] or e["stufe"] == "knoepfe" or (self.sp.wert("markise.gewarnt." + p) or 0) > jetzt - 3600)})
         ra = u["radar"]
         regen = "nass" if u["nass"] else "trocken" if not ra or ra["art"] == "trocken" else "Regen" if ra["art"] == "jetzt" else f"ab {self._uhr(ra['ab'], jetzt)}"
-        return {"liste": l, "stumm": bool(self.k.e["m_leise"]) or not any(x["an"] and x["markise"] for x in self.k.meldestelle.empfaenger()), "klassen": KLASSEN, "wind": u["wind"], "regen": {"text": regen, "von": "Regenmelder" if u["nass"] or (u["melder"] and not ra) else "Radar" if ra else ""}, "temp": u["temp"], "von": int(von.timestamp()), "bis": int(bis.timestamp()),
-                "stunden": [{"zeit": x["zeit"], "boeen": x["boeen"] or 0, "regen": x["regen"] or 0} for x in u["stunden"] if x["zeit"] <= bis.timestamp()], "untergang": int(t) if (t := self._untergang(jetzt)) else 0}
+        return {"liste": l, "stumm": bool(self.k.e["m_leise"]) or not any(x["an"] and x["markise"] for x in self.k.meldestelle.empfaenger()), "klassen": KLASSEN, "wind": u["wind"], "regen": {"text": regen, "von": "Regenmelder" if u["nass"] or (u["melder"] and not ra) else "Radar" if ra else ""}, "temp": u["temp"], "wolken": u.get("wolken"), "staerke": u.get("sonne"), "eigener_wind": bool(self._quelle("wind").get("geraet")), "von": int(von.timestamp()), "bis": int(bis.timestamp()),
+                "stunden": [{"zeit": x["zeit"], "boeen": x["boeen"] or 0, "regen": x["regen"] or 0, "wolken": x.get("wolken")} for x in u["stunden"] if x["zeit"] <= bis.timestamp()], "untergang": int(t) if (t := self._untergang(jetzt)) else 0}
 
