@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-GEBAUT = {"Wetter", "Energie", "Markise"}
+GEBAUT = {"Wetter", "Energie", "Markise", "Rollläden"}
 ZAHL = {"km/h": ("km/h", 1), "m/s": ("km/h", 3.6), "mph": ("km/h", 1.609344), "kn": ("km/h", 1.852), "ft/s": ("km/h", 1.09728),
         "W": ("W", 1), "kW": ("W", 1000), "MW": ("W", 1e6), "Wh": ("kWh", .001), "kWh": ("kWh", 1), "MWh": ("kWh", 1000),
         "°C": ("°C", 1), "°F": ("°C", None), "K": ("°C", None), "mm": ("mm", 1), "cm": ("mm", 10), "in": ("mm", 25.4), "mm/h": ("mm/h", 1), "in/h": ("mm/h", 25.4), "l/m²": ("mm", 1),
@@ -75,6 +75,7 @@ NAMEN = {"wallbox": r"wallbox|ladestation|go-?e ?charger|\bkeba\b|easee|openwb|e
 NAMEN = {k: re.compile(v, re.I) for k, v in NAMEN.items()}
 MARKISE = re.compile(r"markise|awning|sonnensegel|pergola", re.I)
 TOR = re.compile(r"garage|hoftor|einfahrt|\btore?\b|\bgate\b|haustür|\btür\b", re.I)
+ROLLO = re.compile(r"rolll?[aä]den|jalousie|raff ?store|\bstore\b|rollo|shutter|blind|behang", re.I)
 PERIODE = re.compile(r"\b(tag|heute|day|daily|today|täglich)\b", re.I)
 VERBRAUCH = re.compile(r"verbrauch|consum|usage", re.I)
 
@@ -227,7 +228,8 @@ def sonnenstaerke(ent: list[dict]) -> int | None:
 
 def ist_tor(e: dict) -> bool:
     """Tore, Türen, Fenster und Klappen fährt der Server nie, auch nicht, wenn jemand sie auf den Platz einer Markise setzt."""
-    return e["klasse"] in ("garage", "gate", "door", "window", "damper") or bool(TOR.search(f"{e['name']} {e['id']}".replace("_", " ")))
+    n = f"{e['name']} {e['id']}".replace("_", " ")
+    return e["klasse"] in ("garage", "gate", "door", "window", "damper") or bool(TOR.search(re.sub(r"(haus)?t(ü|ue|u)r\b", "", n, flags=re.I) if ROLLO.search(n) else n))      # „Rollladen Tür Küche“ ist keine Tür
 
 
 def behang(e: dict) -> str:

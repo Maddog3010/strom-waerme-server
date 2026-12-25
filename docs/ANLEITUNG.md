@@ -1,6 +1,6 @@
 # Anleitung
 
-Der Server ist in der Beta. Er kann bisher das Wetter: Vorhersage, Radar, Warnungen, Meldungen und Wandtablet. Dazu kommt Energie: Strom jetzt, nach Tag, Woche, Monat und Jahr, mit Kosten. Und er schützt und beschattet mit deiner Markise. Die Wetterdaten gelten für Deutschland.
+Der Server ist in der Beta. Er kann bisher das Wetter: Vorhersage, Radar, Warnungen, Meldungen und Wandtablet. Dazu kommt Energie: Strom jetzt, nach Tag, Woche, Monat und Jahr, mit Kosten. Und er fährt Rollläden und schützt und beschattet mit deiner Markise. Die Wetterdaten gelten für Deutschland.
 
 - [Installieren](#installieren): [Home Assistant](#home-assistant), [Proxmox](#proxmox), [Docker](#docker), [Debian](#debian)
 - [Einrichten](#einrichten)
@@ -77,7 +77,7 @@ curl -fsSL https://raw.githubusercontent.com/Maddog3010/strom-waerme-server/main
 4. Auf **Heute** steht unter **Erste Schritte**, was noch fehlt.
 5. Suchst du etwas, tippe oben auf die Lupe oder drücke Strg K. Den Farbton wählst du unter **Einstellen**, **Aussehen auf diesem Gerät**.
 
-Der Server liest in Home Assistant nur. Zwei Ausnahmen gibt es: Meldungen an die Handys, die du auswählst, und Fahrbefehle für die Markise, die du im Modul Markise auf einen Platz setzt. Alle anderen Antriebe, Schalter und Tore bleiben gesperrt.
+Der Server liest in Home Assistant nur. Zwei Ausnahmen gibt es: Meldungen an die Handys, die du auswählst, und Fahrbefehle für die Rollläden und die Markise, die du unter „Beschattung“ auswählst. Alle anderen Antriebe, Schalter und Tore bleiben gesperrt.
 
 ## Energie
 
@@ -133,13 +133,34 @@ Trage dort auch die Vergütung für die Einspeisung und den Grundpreis ein. Dann
 
 Der Schlüssel von Tibber gilt für dein ganzes Tibber-Konto. Er bleibt auf deinem Server und auch in dessen Sicherungen. Gib deshalb keine Sicherung weiter.
 
+## Rollläden
+
+![Fassade mit Sonnenbahn](bilder/beschattung.jpg)
+
+Du brauchst Rollläden, die sich in Home Assistant fahren lassen.
+
+1. Tippe in der Leiste auf **Beschattung** und auf **Rollläden auswählen**. Am Handy heißt der Knopf in der Leiste **Schatten**. Tore zeigt der Server dort nicht.
+2. Mach die **Fahrprobe**. Der Server fährt jeden Rollladen kurz an und stellt ihn zurück. Tippe danach an, was falsch herum lief.
+3. Tippe einen Rollladen an und wähle seine **Seite des Hauses**. Erst dann erscheint er in der Fassade.
+4. Hat die Tür oder das Fenster einen Kontakt, wähle ihn dort aus.
+
+Der Server zählt wie am Fenster: 0 % ist offen, 100 % ist zu. Home Assistant zählt andersherum.
+
+**Fassade:** Das gelbe Band zeigt, wann die Sonne auf die gewählte Seite scheint. Steht dein Haus schräg oder ist ein Baum im Weg, stellst du das daneben ein. Das Haus ist ein Muster, die Sonnenbahn gilt für deinen Ort.
+
+**Automatik:** Von selbst fährt der Server Rollläden nur bei Sturm, und nur, wenn „Bei Sturm nie halb“ an ist. Er fährt dann ganz auf oder ganz zu, was näher liegt. Bei offenem Fenster fährt er immer auf. Unter 4 °C nach Regen oder Schnee bewegt er nichts von selbst.
+
+Offene Türen und Fenster mit Kontakt lässt „Alle runter“ aus, Türen ohne Kontakt auch. Einzeln kannst du sie trotzdem fahren.
+
+Fällt der Server aus, bleiben die Rollläden stehen. Schalter und Home Assistant gehen weiter. Schließt die Integration deine Rollläden schon bei Sturm oder Hitze, schalte das dort ab, damit nicht zwei fahren.
+
 ## Markise
 
 ![Seite Markise](bilder/markise.jpg)
 
 Du brauchst eine Markise, die sich in Home Assistant aus- und einfahren lässt.
 
-1. Tippe in der Leiste auf **Markise** und wähle den Antrieb. Vorhersage, Windmesser und Regenmelder übernimmt der Server aus dem Modul Wetter, wenn sie dort schon sitzen.
+1. Tippe in der Leiste auf **Beschattung**, dann auf **Markise**, und wähle den Antrieb. Vorhersage, Windmesser und Regenmelder übernimmt der Server aus dem Modul Wetter, wenn sie dort schon sitzen.
 2. Mach die **Fahrprobe**. Stell dich so hin, dass du die Markise siehst, und halte den Platz darunter frei. Der Server fährt zwei Sekunden lang und fragt dann, was passiert ist. Ohne Probe fährt nichts.
 3. Wähle die **Windklasse**. Sie steht auf dem Typenschild oder in der Anleitung.
 

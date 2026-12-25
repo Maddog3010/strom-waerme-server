@@ -196,7 +196,7 @@ class HA:
 
     async def _sitzung(self) -> None:
         self.leitung = l = await (direkt(self.k.http) if self.url == SUPERVISOR else Leitung.auf(self.k.http, self.url, self.schluessel))
-        l.fahrbar = self.k.markise.fahrbar
+        l.fahrbar = self.k.fahrbar
         lesen = asyncio.create_task(l.lies())
         pflege = asyncio.create_task(self._pflege(l))
         try:

@@ -10,7 +10,7 @@ export interface Hinweis { id: string; stufe: number; farbe: string; bild: Symbo
 const ORANGE = "#fb923c", GRUEN = "#34d399", BLAU = "#60a5fa", GRAU = "#94a3b8";
 const STROM: Record<string, [Symbol | HdName, string, string]> = { anlage: ["dach", ORANGE, "Energie"], uebrig: ["energyMix", GRUEN, "Tipp"], mehr: ["haus", ORANGE, "Energie"], quellen: ["achtung", ORANGE, "Energie"] };
 
-export function hinweise(w: any, e: any, stand: Stand, m: any = null): Hinweis[] {
+export function hinweise(w: any, e: any, stand: Stand, m: any = null, ro: any = null): Hinweis[] {
   const r: Hinweis[] = [], admin = stand.wer?.rolle === "admin";
   if (w?.bereit) {
     const { alt, liste } = neuigkeiten(w, true);
@@ -33,6 +33,9 @@ export function hinweise(w: any, e: any, stand: Stand, m: any = null): Hinweis[]
     else if (x.probe && x.stand.drin === false && !g && n?.hart && n.los < Date.now() / 1000 + 3 * 3600) r.push({ id: "mw" + x.platz, stufe: 7, farbe: ORANGE, bild: "wind", titel: `${n.was} ab ${uhr(n.ab)}`, text: x.stufe !== "knoepfe" ? `Der Server fährt sie um ${uhr(n.los)} ein.` : "Fahre sie bitte vorher ein.", art: mehr, ziel: "markise" });
     else if (!x.probe && admin) r.push({ id: "mp" + x.platz, stufe: 5, farbe: BLAU, bild: "markise", titel: "Es fehlt noch die Fahrprobe", text: `${x.name} ist noch nicht geschützt.`, art: "Markise", ziel: "markise/probe/" + x.platz });
   }
+  const ohne = (ro?.liste ?? []).filter((x: any) => !x.probe), weg = (ro?.liste ?? []).filter((x: any) => x.probe && x.verlauf[0]?.stand === "fehlt" && x.verlauf[0].zeit > Date.now() / 1000 - 43200);
+  if (ohne.length && admin) r.push({ id: "rp" + ohne.length, stufe: 5, farbe: BLAU, bild: "rollo", titel: "Es fehlt noch die Fahrprobe", text: `${ohne.length === 1 ? ohne[0].name : `${ohne.length} Rollläden`}. Vorher fährt der Server nichts.`, art: "Rollläden", ziel: "beschattung/probe" });
+  for (const x of weg) r.push({ id: "rf" + x.id + x.verlauf[0].zeit, stufe: 8, farbe: ORANGE, bild: "rollo", bf: ORANGE, titel: "Rollladen nicht angekommen", text: `${x.name}, ${wann(x.verlauf[0].zeit)}. Bitte sieh nach.`, art: "Rollläden", ziel: "beschattung/r/" + x.id });
   if (stand.antworten) r.push({ id: "t", stufe: 3, farbe: BLAU, bild: "brief", titel: "Neue Antwort", text: "auf dein Ticket", art: "Hilfe", ziel: "tickets" });
   if (stand.update && admin) r.push({ id: "u", stufe: 2, farbe: GRUEN, bild: "runter", titel: "Update liegt bereit", text: "geladen und geprüft", art: "Server", ziel: "updates" });
   return r.sort((a, b) => b.stufe - a.stufe);

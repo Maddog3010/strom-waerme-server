@@ -29,7 +29,7 @@ class HA:
         self.dienste = {"notify": {"mobile_app_iphone_von_joerg": {}, "mobile_app_pixel_9": {}, "persistent_notification": {}, "notify": {}}, "light": {"turn_on": {}}}
 
         self.statistik, self.prefs = None, None
-        self.fahrten, self.folgt = [], True
+        self.fahrten, self.folgt, self.rollos, self.wege = [], True, set(), []
 
     def markise(self, wert="closed", **attr):
         """Eine Markise dazu. Ohne „folgt“ nimmt sie Befehle an, bewegt sich aber nicht."""
@@ -39,15 +39,23 @@ class HA:
         x["_z"]["attributes"] = {a: b for a, b in x["_z"]["attributes"].items() if b is not None}
         self.ent += [x, e("cover.garage", "Garagentor", "wr", "cover", "garage", "closed")]
 
-    async def stelle(self, dienst, pos=None):
-        z = next(x for x in self.ent if x["entity_id"] == "cover.markise")["_z"]
+    def rollo(self, i, name, pos=100, **attr):
+        """Ein Rollladen dazu. pos zählt wie in Home Assistant: 100 ist offen."""
+        self.geraete.append({"id": i, "name": name, "name_by_user": None, "manufacturer": "Shelly", "model": "2PM", "area_id": None, "disabled_by": None, "entry_type": None, "primary_config_entry": "c1"})
+        x = e("cover." + i, name, i, "cover", "shutter", "open" if pos else "closed")
+        x["_z"]["attributes"] = {a: b for a, b in {**x["_z"]["attributes"], "supported_features": 15, "current_position": pos, **attr}.items() if b is not None}
+        self.ent.append(x)
+        self.rollos.add("cover." + i)
+
+    async def stelle(self, dienst, pos=None, eid="cover.markise"):
+        z = next(x for x in self.ent if x["entity_id"] == eid)["_z"]
         if dienst == "stop_cover":
             return
         ziel = pos if pos is not None else 100 if dienst == "open_cover" else 0
         z["state"] = "closed" if ziel == 0 else "open"
         if "current_position" in z["attributes"]:
             z["attributes"]["current_position"] = ziel
-        await self.ws.send_json({"id": self.abo, "type": "event", "event": {"c": {"cover.markise": {"+": {"s": z["state"], "a": z["attributes"], "lc": 3.0}}}}})
+        await self.ws.send_json({"id": self.abo, "type": "event", "event": {"c": {eid: {"+": {"s": z["state"], "a": z["attributes"], "lc": 3.0}}}}})
 
     def stat(self, d):
         """Zeilen wie in Home Assistant: Millisekunden, je Stunde oder Monat, nur wo es Werte gibt."""
@@ -115,14 +123,16 @@ class HA:
                 r = self.dienste
             elif t == "call_service":
                 if d["domain"] == "cover":
-                    assert d["target"] == {"entity_id": "cover.markise"} and set(d) <= {"id", "type", "domain", "service", "target", "service_data"}, d
+                    eid = d["target"]["entity_id"]
+                    assert set(d["target"]) == {"entity_id"} and eid in {"cover.markise"} | self.rollos and set(d) <= {"id", "type", "domain", "service", "target", "service_data"}, d
                     self.fahrten.append((d["service"], (d.get("service_data") or {}).get("position")))
+                    self.wege.append((eid.split(".")[1], d["service"].removesuffix("_cover"), (d.get("service_data") or {}).get("position")))
                     if self.dienst_fehler:
                         await ws.send_json({"id": i, "type": "result", "success": False, "error": {"code": "unauthorized", "message": self.dienst_fehler}})
                         continue
                     await ws.send_json({"id": i, "type": "result", "success": True, "result": {}})
                     if self.folgt:
-                        await self.stelle(d["service"], (d.get("service_data") or {}).get("position"))
+                        await self.stelle(d["service"], (d.get("service_data") or {}).get("position"), eid)
                     continue
                 assert d["domain"] == "notify" and d["service"].startswith("mobile_app_"), d
                 if self.dienst_fehler:

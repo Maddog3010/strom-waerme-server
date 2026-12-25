@@ -16,9 +16,15 @@ Den Strompreis nimmst du unter „Quellen“ direkt von Tibber, aus Home Assista
 
 Unter „Quellen“ wählst du auch große Verbraucher und übernimmst die alten Stundenwerte aus Home Assistant. Unter „Einstellen“, „Meldungen“ sagst du, was der Server zum Strom melden soll.
 
+## Rollläden
+
+Tippe in der Leiste auf „Beschattung“ und wähle deine Rollläden aus Home Assistant. Bei der Fahrprobe fährt der Server jeden kurz an, und du tippst an, was falsch herum lief. Wähle danach bei jedem die Seite des Hauses. Unter „Fassade“ siehst du dann, wann die Sonne hereinscheint.
+
+Von selbst fährt der Server Rollläden nur bei Sturm, wenn du das einschaltest. Türen und Fenster mit Kontakt bleiben offen, solange sie offen stehen.
+
 ## Markise
 
-Tippe in der Leiste auf „Markise“ und wähle den Antrieb aus Home Assistant. Danach folgt die Fahrprobe: Der Server fährt kurz, und du sagst, ob sie herauskam oder hineinfuhr. Stelle dann die Windklasse ein und schalte „Schützen“ ein.
+Tippe in der Leiste auf „Beschattung“, dann auf „Markise“, und wähle den Antrieb aus Home Assistant. Danach folgt die Fahrprobe: Der Server fährt kurz, und du sagst, ob sie herauskam oder hineinfuhr. Stelle dann die Windklasse ein und schalte „Schützen“ ein.
 
 Der Server fährt die Markise bei Böen über der Grenze sofort ein, bei angekündigtem Wind, Gewitter und Regen vorher und abends bei Sonnenuntergang. Ein eigener Windmesser macht den Schutz besser. Mit ihm kann der Server sie nach einem Probelauf bei Sonne auch ausfahren. Für den Fall, dass der Server ausfällt, schreibt er dir auf der Seite eine Automation für Home Assistant. Einen Windwächter am Motor ersetzt der Server nicht, denn ohne Strom, WLAN oder Home Assistant fährt er nichts.
 
@@ -42,7 +48,7 @@ Die Sicherung von Home Assistant enthält alles. Für einen sauberen Stand hält
 
 ## Was die App in Home Assistant darf
 
-Der Zugang über Home Assistant kennt keine Abstufung. Der Server begrenzt sich deshalb selbst: Er liest Geräte und Werte, schickt Meldungen an die Handys, die du auswählst, und fährt nur die Markise, die im Modul Markise auf einem Platz sitzt. Jeden anderen Befehl lehnt er ab, bevor er hinausgeht.
+Der Zugang über Home Assistant kennt keine Abstufung. Der Server begrenzt sich deshalb selbst: Er liest Geräte und Werte, schickt Meldungen an die Handys, die du auswählst, und fährt nur die Rollläden und die Markise, die du unter „Beschattung“ auswählst. Jeden anderen Befehl lehnt er ab, bevor er hinausgeht.
 
 ## Von unterwegs
 

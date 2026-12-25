@@ -27,6 +27,7 @@ from .module import notfall, wetter
 from .module.energie import SCHRITT, Energie
 from .module.markise import PLAETZE as markise_plaetze
 from .module.markise import Markise
+from .module.rollo import Rollos
 from .module.melden import Meldestelle
 from .module.plaetze import MODULE, Module
 from .module.stromwaechter import Stromwaechter
@@ -79,7 +80,12 @@ class Kern:
         self.uebernahme = Uebernahme(self)
         self.stromwaechter = Stromwaechter(self)
         self.markise = Markise(self)
+        self.rollos = Rollos(self)
         self._werte_uhr: asyncio.TimerHandle | None = None
+
+    def fahrbar(self, eid: str) -> bool:
+        """Die einzige Erlaubnis zum Fahren. Alles, was kein Modul nutzt, bleibt gesperrt."""
+        return self.markise.fahrbar(eid) or self.rollos.fahrbar(eid)
 
     def melde(self, was: str) -> None:
         """Allen offenen Seiten sagen, dass sich etwas geändert hat."""
@@ -602,12 +608,113 @@ async def markise_fahren(req):
         raise web.HTTPBadRequest
     if ziel and wer["rolle"] == "tablet":
         return fehler(403, "Ausfahren geht am Wandtablet nicht. Nimm dafür das Handy.")
-    t = asyncio.create_task(k.markise.fahre(p, ziel, wer["name"], trotz=d.get("trotz") is True))
+    await _gefahren(k.markise.fahre(p, ziel, wer["name"], trotz=d.get("trotz") is True))
+    return gut()
+
+
+# ---------------------------------------------------------------- Beschattung
+async def _gefahren(f) -> None:
+    """Manche Antriebe antworten erst, wenn sie angekommen sind. So lange wartet die Seite nicht."""
+    t = asyncio.create_task(f)
     laeuft.add(t)
     t.add_done_callback(lambda x: (laeuft.discard(x), x.cancelled() or x.exception()))
-    await asyncio.wait({t}, timeout=5)                                # manche Antriebe antworten erst, wenn sie angekommen sind
+    await asyncio.wait({t}, timeout=5)
     if t.done():
         t.result()
+
+
+@r.get("/api/beschattung")
+@darf()
+async def beschattung(req):
+    return gut(lage=req.app[K].rollos.lage())
+
+
+@r.get("/api/beschattung/wahl")
+@admin
+async def beschattung_wahl(req):
+    return gut(**req.app[K].rollos.wahl())
+
+
+@r.put("/api/beschattung/wahl")
+@admin
+async def beschattung_waehlen(req):
+    l = (await daten(req)).get("liste")
+    if not isinstance(l, list) or len(l) > 100 or not all(isinstance(x, list) and len(x) == 2 and all(isinstance(y, str) for y in x) for x in l):
+        raise web.HTTPBadRequest
+    k = req.app[K]
+    k.rollos.waehle(l, req["wer"]["name"])
+    for _ in range(40):                                               # Home Assistant schickt die Werte gleich nach der Auswahl
+        if all(k.rollos.stand(x)["da"] for x in k.rollos.alle()):
+            break
+        await asyncio.sleep(.1)
+    return gut()
+
+
+@r.get("/api/beschattung/kontakte")
+@admin
+async def beschattung_kontakte(req):
+    return gut(liste=req.app[K].rollos.kontakte())
+
+
+@r.put("/api/beschattung/haus")
+@admin
+async def beschattung_haus(req):
+    req.app[K].rollos.setze_haus(await daten(req), req["wer"]["name"])
+    return gut()
+
+
+@r.post("/api/beschattung/antwort")
+@admin
+async def beschattung_antwort(req):
+    d = (await daten(req)).get("antworten")
+    if not isinstance(d, dict) or not all(i.isdecimal() and isinstance(x, str) for i, x in d.items()):
+        raise web.HTTPBadRequest
+    req.app[K].rollos.antworten(d, req["wer"]["name"])
+    return gut()
+
+
+@r.post("/api/beschattung/alle")
+@darf()
+async def beschattung_alle(req):
+    d = await daten(req)
+    s = d.get("seite")
+    if s is not None and type(s) is not int:
+        raise web.HTTPBadRequest
+    return gut(**await req.app[K].rollos.gemeinsam(text(d, "was"), req["wer"]["name"], d.get("trotz") is True, s))
+
+
+@r.put("/api/beschattung/{i}")
+@admin
+async def rollo_setzen(req):
+    req.app[K].rollos.setze(nummer(req), await daten(req), req["wer"]["name"])
+    return gut()
+
+
+@r.delete("/api/beschattung/{i}")
+@admin
+async def rollo_weg(req):
+    k = req.app[K]
+    k.rollos.entferne(nummer(req), req["wer"]["name"])
+    k.melde("rollo")
+    return gut()
+
+
+@r.post("/api/beschattung/{i}/probe")
+@admin
+async def rollo_probe(req):
+    return gut(**await req.app[K].rollos.probe(nummer(req), req["wer"]["name"], (await daten(req)).get("trotz") is True))
+
+
+@r.post("/api/beschattung/{i}/fahren")
+@darf()
+async def rollo_fahren(req):
+    k, d, i = req.app[K], await daten(req), nummer(req)
+    if d.get("ziel") == "halt":
+        await k.rollos.halt(i, req["wer"]["name"])
+        return gut()
+    if type(d.get("ziel")) is not int:
+        raise web.HTTPBadRequest
+    await _gefahren(k.rollos.fahre(i, d["ziel"], req["wer"]["name"], trotz=d.get("trotz") is True))
     return gut()
 
 
@@ -1002,17 +1109,18 @@ async def wache(k: Kern) -> None:
 
 
 async def fahrwerk(k: Kern) -> None:
-    """Prüft jede Fahrt und schützt die Markise. Ein Fehler steht im Fehler-Check und hält ihn nicht an."""
+    """Prüft jede Fahrt und schützt Markise und Rollläden. Ein Fehler steht im Fehler-Check und hält ihn nicht an."""
     while True:
         await asyncio.sleep(5)
-        try:
-            k.markise.schritt()
-            if "Markise" in k.dienste_fehler:
-                k.dienste_fehler.remove("Markise")
-        except Exception:
-            if "Markise" not in k.dienste_fehler:
-                LOG.exception("Markise: Prüfung fehlgeschlagen")
-                k.dienste_fehler.append("Markise")
+        for name, f in (("Markise", k.markise.schritt), ("Rollläden", k.rollos.schritt)):
+            try:
+                f()
+                if name in k.dienste_fehler:
+                    k.dienste_fehler.remove(name)
+            except Exception:
+                if name not in k.dienste_fehler:
+                    LOG.exception("%s: Prüfung fehlgeschlagen", name)
+                    k.dienste_fehler.append(name)
 
 
 async def _nacht(k: Kern, jetzt: dt.datetime) -> None:

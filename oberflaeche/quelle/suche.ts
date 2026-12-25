@@ -11,6 +11,11 @@ const SEITEN: Treffer[] = [
   { t: "Energie", u: "Tag, Woche, Monat, Jahr", w: "strom solar verbrauch netz hausfluss kosten geld", b: "energyMix", ziel: "energie" },
   { t: "Wetter", u: "Warnungen, Vorhersage, Regenradar", w: "regen radar wind temperatur dwd vorhersage", b: "sonnewolke", ziel: "wetter" },
   { t: "Markise", u: "Fahren und schützen", w: "ausfahren einfahren sonnenschutz beschattung terrasse schatten", b: "markise", ziel: "markise" },
+  { t: "Beschattung", u: "Rollläden und Markise", w: "rollladen rolladen jalousie hoch runter schatten fenster", b: "rollo", ziel: "beschattung" },
+  { t: "Fassade und Sonnenbahn", u: "Beschattung", w: "sonne süden westen osten haus 3d wann scheint", b: "sonne", ziel: "beschattung/fassade" },
+  { t: "Schutz bei Sturm", u: "Beschattung", w: "automatik wind rollladen regeln", b: "wind", ziel: "beschattung/automatik" },
+  { t: "Rollläden auswählen", u: "Beschattung", w: "hinzufügen neu entfernen antrieb", b: "zahn", ziel: "beschattung/wahl", wer: "admin" },
+  { t: "Fahrprobe der Rollläden", u: "Beschattung", w: "richtung falsch herum", b: "rollo", ziel: "beschattung/probe", wer: "admin" },
   { t: "Quellen für Markise", u: "Antrieb, Windmesser, Regenmelder", w: "platz plätze motor somfy weitere markise", b: "zahn", ziel: "markise/plaetze", wer: "admin" },
   { t: "Sonne und Schatten", u: "Markise", w: "beschatten probelauf richtung terrasse süden westen", b: "sonne", ziel: "markise/sonne/antrieb", wer: "admin" },
   { t: "Notfall für die Markise", u: "wenn der Server ausfällt", w: "automation yaml home assistant ausfall", b: "schild", ziel: "markise/notfall", wer: "admin" },
@@ -35,6 +40,7 @@ const SEITEN: Treffer[] = [
   { t: "Protokoll", u: "wer, wann, was", w: "verlauf log", b: "liste", ziel: "protokoll", wer: "mensch" },
   { t: "Aussehen", u: "Einstellungen", w: "hell dunkel design glas farbe farbton meer abend polar glut durchsichtig", b: "palette", ziel: "einstellen" },
 ];
+const rollos = (was: string) => ruf("beschattung/alle", { was }).then((r) => sag(r.zahl ? `${r.zahl} fahren ${was}` : "Es gibt nichts zu fahren"));
 const stumm = (an: boolean) => ruf("melden/stumm", { an }).then(() => sag(an ? "Heute stumm. Unwetter kommen trotzdem." : "Meldungen sind wieder an"));
 
 class Suche extends LitElement {
@@ -49,10 +55,11 @@ class Suche extends LitElement {
     const wer = this.stand.wer!, design = document.documentElement.dataset.design, q = this.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const befehle: Treffer[] = [
       { t: "Heute stumm", u: "Befehl", w: "ruhe leise aus meldungen", b: "ton", tu: () => stumm(true) }, { t: "Meldungen wieder an", u: "Befehl", w: "stumm aus laut", b: "ton", tu: () => stumm(false) },
+      { t: "Alle Rollläden hoch", u: "Befehl", w: "öffnen auf", b: "rollo", tu: () => rollos("hoch") }, { t: "Alle Rollläden runter", u: "Befehl", w: "schließen zu", b: "rollo", tu: () => rollos("runter") },
       design === "hell" ? { t: "Dunkel schalten", u: "Befehl", w: "design nacht", b: "mond", tu: () => geraet.setze("design", "dunkel") } : { t: "Hell schalten", u: "Befehl", w: "design tag", b: "sonne", tu: () => geraet.setze("design", "hell") },
       { t: "Abmelden", u: "Befehl", w: "raus logout", b: "zurueck", tu: () => abmelden(wer) }];
     const da = [...SEITEN, ...befehle].filter((x) => !x.wer || wer.rolle === "admin" || (x.wer === "mensch" && wer.rolle === "familie"));
-    if (!q.length) return da.filter((x) => ["Heute", "Energie", "Wetter", "Markise", "Meldungen", "Heute stumm", "Fehler-Check", "Dunkel schalten", "Hell schalten"].includes(x.t));
+    if (!q.length) return da.filter((x) => ["Heute", "Energie", "Wetter", "Beschattung", "Meldungen", "Heute stumm", "Fehler-Check", "Dunkel schalten", "Hell schalten"].includes(x.t));
     const punkte = (x: Treffer) => { const t = x.t.toLowerCase(), a = `${t} ${x.u} ${x.w}`.toLowerCase(); return q.every((s) => a.includes(s)) ? (t.startsWith(q[0]) ? 0 : t.includes(q[0]) ? 1 : 2) : 9; };
     return da.map((x) => [punkte(x), x] as [number, Treffer]).filter(([p]) => p < 9).sort((a, b) => a[0] - b[0]).map(([, x]) => x).slice(0, 8);
   }

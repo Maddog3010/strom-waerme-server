@@ -65,6 +65,10 @@ SCHRITTE = [
     CREATE TABLE probelauf(id INTEGER PRIMARY KEY, zeit INTEGER NOT NULL, platz TEXT NOT NULL, ziel INTEGER NOT NULL, grund TEXT NOT NULL DEFAULT '', art TEXT NOT NULL DEFAULT '');
     CREATE INDEX probelauf_zeit ON probelauf(platz, zeit);
     """,
+    """
+    CREATE TABLE rollo(id INTEGER PRIMARY KEY AUTOINCREMENT, geraet INTEGER NOT NULL REFERENCES geraet(id) ON DELETE CASCADE, e TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', angaben TEXT NOT NULL DEFAULT '{}',
+      angelegt INTEGER NOT NULL, UNIQUE(geraet, e));
+    """,
 ]
 
 

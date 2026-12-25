@@ -71,6 +71,8 @@ class Module:
             self.k.verb.geraet(geraet)
             if m == "markise" and any(x["geraet"] == geraet and q != p and q.startswith("antrieb") for q, x in self.belegt(m).items()) and p.startswith("antrieb"):
                 raise Stoerung("Diese Markise sitzt schon auf einem anderen Platz.")
+            if m == "markise" and p.startswith("antrieb") and self.sp.eine("SELECT 1 FROM rollo WHERE geraet=?", geraet):
+                raise Stoerung("Dieser Antrieb ist schon als Rollladen ausgewählt.")
             self.k.verb.passe_an(geraet, y["arten"], y.get("rolle", ""))
             self.sp.tu("INSERT OR REPLACE INTO platz(modul, platz, verbindung, geraet) VALUES(?,?,NULL,?)", m, p, geraet)
         else:
@@ -117,6 +119,9 @@ class Module:
                     continue                               # einzelne Sensoren verwirren hier nur, ein Antrieb ohne Gerät ist dagegen üblich
                 r += [{"id": 0, "fremd": g["fremd"], "name": g["name"], "text": gr["name"], "bild": g["bild"], "kurz": g["kurz"].removeprefix("gerade "), "rang": y["arten"].index(g["art"])}
                       for g in gr["geraete"] if g["art"] in y["arten"] and g["fremd"] not in da and (g["kurz"] or "markise" in y["arten"])]
+        if m == "markise" and p.startswith("antrieb"):
+            rollos = {x["fremd"] for x in self.k.rollos.alle()}
+            r = [x for x in r if x["fremd"] not in rollos]
         if any(x["rang"] == 0 for x in r) and "markise" in y["arten"]:      # gibt es echte Markisen, bleiben Rollläden unter „Anderes Gerät“
             r = [x for x in r if x["rang"] == 0]
         return sorted(r, key=lambda x: (x["rang"], not x["id"], x["name"].lower()))

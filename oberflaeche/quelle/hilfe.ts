@@ -3,7 +3,7 @@ import { Seite, html, nothing, glas, linie, chip, weg, frage, geh, ruf, sag } fr
 import { alsJpeg, geraet, messe, messeRuckeln, messeText, warte, wann, zeichneTippAuf } from "./kern.js";
 import type { Symbol } from "./symbole.js";
 
-const GBILD: Record<string, [Symbol, string]> = { anzeige: ["tablet", "#c084fc"], geraete: ["sensor" as Symbol, "#fbbf24"], wetter: ["sonnewolke", "#38bdf8"], energie: ["energyMix" as Symbol, "#fbbf24"], markise: ["markise" as Symbol, ""], melden: ["ton", "#f472b6"], server: ["zahn", "#2dd4bf"] };
+const GBILD: Record<string, [Symbol, string]> = { anzeige: ["tablet", "#c084fc"], geraete: ["sensor" as Symbol, "#fbbf24"], wetter: ["sonnewolke", "#38bdf8"], energie: ["energyMix" as Symbol, "#fbbf24"], markise: ["markise" as Symbol, ""], rollo: ["rollo", ""], melden: ["ton", "#f472b6"], server: ["zahn", "#2dd4bf"] };
 const EBILD: Record<string, [Symbol, string]> = { nichts: ["ok", "#34d399"], einstellung: ["zahn", "#60a5fa"], geraet: ["stecker", "#fb923c"], programm: ["achtung", "#f87171"] };
 let von = "heute";            // Seite, von der aus der Fehler-Check geöffnet wurde
 let letztes: any = null;      // Ergebnis bleibt beim Zurückgehen stehen

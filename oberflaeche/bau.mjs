@@ -6,7 +6,7 @@ rmSync("fertig", { recursive: true, force: true });
 cpSync("fest", "fertig", { recursive: true });
 const r = await build({
   entryPoints: ["quelle/app.ts", "quelle/stil.css"], bundle: true, minify: true, format: "esm", target: ["es2022", "safari16"], outdir: "fertig/a",
-  entryNames: "[name]-[hash]", assetNames: "[name]-[hash]", loader: { ".woff2": "file", ".webp": "file" }, metafile: true,
+  splitting: true, chunkNames: "[name]-[hash]", entryNames: "[name]-[hash]", assetNames: "[name]-[hash]", loader: { ".woff2": "file", ".webp": "file" }, metafile: true,
   define: { __VERSION__: JSON.stringify(version) }, legalComments: "external",
 });
 const name = (e) => readdirSync("fertig/a").find((f) => f.startsWith(e.name) && f.endsWith(e.ext));

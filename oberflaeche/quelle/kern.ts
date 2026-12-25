@@ -12,7 +12,7 @@ let letzteAntwort = 0;
 const geteilt = new Map<string, Promise<any>>();
 export function ruf<T = any>(pfad: string, d?: object, art?: string): Promise<T> {
   if (d || art) { geteilt.clear(); return frag<T>(pfad, d, art).finally(() => geteilt.clear()); }
-  if (!/^module\/(wetter|energie|markise)$/.test(pfad)) return frag<T>(pfad);
+  if (!/^(module\/(wetter|energie|markise)|beschattung)$/.test(pfad)) return frag<T>(pfad);
   let p = geteilt.get(pfad);
   if (!p) { p = frag<T>(pfad); geteilt.set(pfad, p); const weg = () => setTimeout(() => { if (geteilt.get(pfad) === p) geteilt.delete(pfad); }, 700); p.then(weg, weg); }
   return p.then((j) => ({ ...j }));

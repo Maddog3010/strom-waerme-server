@@ -29,7 +29,7 @@ from ..verbindungen.dienst import Stoerung
 
 FORM = 1
 MAX_ZEICHEN = 40_000
-GRUPPEN = {"anzeige": "Anzeige und Bedienung", "geraete": "Geräte und Verbindungen", "wetter": "Wetter und Warnungen", "energie": "Energie", "markise": "Markise", "melden": "Meldungen", "server": "Server und Updates"}
+GRUPPEN = {"anzeige": "Anzeige und Bedienung", "geraete": "Geräte und Verbindungen", "wetter": "Wetter und Warnungen", "energie": "Energie", "markise": "Markise", "rollo": "Rollläden", "melden": "Meldungen", "server": "Server und Updates"}
 
 
 @dataclass
@@ -517,6 +517,36 @@ async def _(k, m):
             Glied("Notfall-Automation", {"laeuft": "wacht in Home Assistant", "fehlt": "ist nicht eingerichtet. Fällt der Server aus, bleibt sie draußen", "aus": "ist in Home Assistant ausgeschaltet", "blind": "erreicht den Server nicht", "alt": "passt nicht mehr zu deinen Markisen", "unbekannt": "gerade nicht zu sehen"}[nf], True if nf == "laeuft" else None if nf in ("fehlt", "unbekannt") else False, "einstellung", "Hole die Datei neu und ersetze sie in Home Assistant." if nf != "aus" else "Schalte die Automation „Markise Notfall“ in Home Assistant wieder ein.", {"titel": "Zum Notfall", "ziel": "markise/notfall"})]
 
 
+# ---------------------------------------------------------------- Rollläden. Sie heißen hier „Rollladen 1“, nie nach ihrem Raum.
+ZU_SCHATTEN = {"titel": "Zur Beschattung", "ziel": "beschattung"}
+
+
+@punkt("rollo.faehrt", "Ein Rollladen fährt nicht", "Verbindung, Fahrprobe, Antrieb, Tür, Wetter")
+async def _(k, m):
+    if not (l := k.rollos.alle()):
+        return [Glied("Einrichtung", "Es ist noch kein Rollladen ausgewählt", False, "einstellung", "Wähle zuerst deine Rollläden aus.", ZU_SCHATTEN)]
+    r, jetzt = _ha(k), time.time()
+    if r[-1].ok is not True:
+        return r
+    u, h = k.markise.umwelt(jetzt), k.rollos.haus()
+    for n, x in enumerate(l, 1):
+        s, f, t = k.rollos.stand(x), _fahrten(k, f"r{x['id']}"), f"Rollladen {n}: " if len(l) > 1 else ""
+        fehlt = sum(y["stand"] == "fehlt" for y in f)
+        r += [Glied(t + "Antrieb", "meldet sich" if s["da"] else "ist nicht erreichbar", s["da"], "geraet", "Home Assistant erreicht den Antrieb gerade nicht. Prüfe dort Strom und Funk des Antriebs.", ZU_SCHATTEN),
+              Glied(t + "Fahrprobe", "bestanden" if x["auf"] else "fehlt noch", bool(x["auf"]), "einstellung", "Ohne Fahrprobe fährt der Server nichts.", {"titel": "Zur Fahrprobe", "ziel": "beschattung/probe"})]
+        if fehlt:
+            r.append(Glied(t + "Fahrten", f"{fehlt} von {len(f)} in sieben Tagen kamen nicht an", False, "geraet", "Der Antrieb nimmt Befehle an, kommt aber nicht an. Fahre ihn einmal in Home Assistant. Geht es dort auch nicht, liegt es am Antrieb.", ZU_SCHATTEN))
+        if x["kontakt"] and k.rollos.offen(x) is None:
+            r.append(Glied(t + "Kontakt", "meldet nichts", False, "geraet", "Der Fensterkontakt liefert keinen Wert. Prüfe Batterie und Funk.", ZU_SCHATTEN))
+        elif k.rollos.offen(x):
+            r.append(Glied(t + "Kontakt", "Tür oder Fenster ist offen, dann fährt er bei „Alle runter“ nicht mit", None))
+        elif x["tuer"] and not x["kontakt"]:
+            r.append(Glied(t + "Tür", "hat keinen Kontakt, deshalb fährt sie bei „Alle runter“ nicht mit", None))
+    g = k.rollos.frost(u, jetzt) or k.rollos.sturm(u, jetzt, h["ab"])
+    return [*r, Glied("Wetter", f"{g}." if g else "nichts spricht dagegen", None if g else True), Glied("Wächter", "läuft" if "Rollläden" not in k.dienste_fehler else "ist gestört", "Rollläden" not in k.dienste_fehler),
+            Glied("Schutz bei Sturm", f"ist an, ab {h['ab']} km/h" if h["sturm"] else "ist aus", True if h["sturm"] else None)]
+
+
 # ---------------------------------------------------------------- Meldungen. Namen von Handys stehen hier nie.
 ZU_MELDEN = {"titel": "Zu den Meldungen", "ziel": "melden"}
 
@@ -711,7 +741,7 @@ async def pruefe(k, i: str, mess: dict) -> dict:
 
 
 async def pruefe_alles(k, mess: dict) -> dict:
-    funde = [r for i in PUNKTE if PUNKTE[i]["messung"] in ("", "seite") and i != "anzeige.lesbar" and (r := await pruefe(k, i, mess))["ergebnis"] != "nichts" and not (i.startswith("markise.") and r["ergebnis"] == "einstellung")]      # keine Markise oder „Nur Knöpfe“ ist eine Wahl, kein Fehler
+    funde = [r for i in PUNKTE if PUNKTE[i]["messung"] in ("", "seite") and i != "anzeige.lesbar" and (r := await pruefe(k, i, mess))["ergebnis"] != "nichts" and not (i.startswith(("markise.", "rollo.")) and r["ergebnis"] == "einstellung")]      # keine Markise oder „Nur Knöpfe“ ist eine Wahl, kein Fehler
     art = next((a for a in ("programm", "geraet", "einstellung") if any(f["ergebnis"] == a for f in funde)), "nichts")
     return {"punkt": "alles", "titel": "Alles geprüft", "ergebnis": art, "ueberschrift": f"{len(funde)} Auffälligkeiten" if len(funde) > 1 else funde[0]["ueberschrift"] if funde else ERGEBNIS["nichts"],
             "text": funde[0]["text"] if len(funde) == 1 else "" if funde else "Alles, was sich ohne deine Hilfe prüfen lässt, ist in Ordnung.",
@@ -777,7 +807,8 @@ def bericht(k, r: dict, mess: dict) -> dict:
     nummer = "FC-" + "".join(secrets.choice(ALPHABET) for _ in range(4))
     while k.sp.eine("SELECT 1 x FROM bericht WHERE nummer=?", nummer):
         nummer = "FC-" + "".join(secrets.choice(ALPHABET) for _ in range(4))
-    prot = [{"zeit": p["zeit"], "art": p["art"], "text": p["text"], "weil": "" if p["art"] in ("verbindung", "geraet", "meldung") else p["weil"]} for p in k.p.lies(0, 25) if p["art"] != "anmeldung"]
+    namen = {g["name"] for g in k.verb.gewaehlt()}                       # die Markise nennt ihren Namen, wenn es keinen Grund gibt
+    prot = [{"zeit": p["zeit"], "art": p["art"], "text": p["text"], "weil": "" if p["art"] in ("verbindung", "geraet", "meldung", "rollo") or any(p["weil"].startswith(n) for n in namen) else p["weil"]} for p in k.p.lies(0, 25) if p["art"] != "anmeldung"]
     b = {"form": FORM, "nummer": nummer, "zeit": int(time.time()), "version": k.version, "laeuft": k.laeuft_auf, "punkt": r["punkt"], "titel": r["titel"], "ergebnis": r["ergebnis"],
          "kette": r["kette"], "gemessen": mess, "einstellungen": {x: v for x, v in k.e.alle().items() if x != "zeitzone"},
          "verbindungen": [{"art": v["art"], "stand": v["stand"]["art"], "text": v["stand"]["text"]} for v in k.verb.uebersicht()["verbindungen"]], "geraete": [{"art": g["art"], "stand": g["stand"]} for g in k.verb.uebersicht()["geraete"]][:60],

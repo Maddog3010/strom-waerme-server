@@ -1,5 +1,16 @@
 # Änderungen
 
+## 0.1.13
+
+- Neu: Beschattung. Rollläden und Markise stehen jetzt auf einer Seite. Du wählst deine Rollläden aus Home Assistant alle auf einmal aus und fährst sie einzeln oder gemeinsam, auch vom Wandtablet.
+- Neu: Fassade mit Sonnenbahn. Ein Haus in 3D zeigt, wo die Sonne steht, welche Fenster sie trifft und wohin sie heute noch wandert. Der Regler zieht sie durch den Tag.
+- Neu: Fahrprobe für alle Rollläden nacheinander. Du tippst nur die an, die falsch herum liefen.
+- Neu: Offene Türen und Fenster mit Kontakt bleiben bei „Alle runter“ oben. Geht die Tür unterwegs auf, hält der Rollladen an. Türen ohne Kontakt fährt er nie von selbst herunter.
+- Neu: Bei Sturm bleibt kein Rollladen auf halber Höhe, wenn du das einschaltest. Bei Frost nach Regen oder Schnee fragt der Server, bevor er fährt.
+- Neu: Der Punkt „Ein Rollladen fährt nicht“ im Fehler-Check.
+- Geändert: In der Leiste steht „Beschattung“ statt „Markise“. Deine Markise findest du dort, alle Einstellungen bleiben.
+- Behoben: Ein Ticket enthält den Namen deiner Markise nicht mehr.
+
 ## 0.1.12
 
 - Neu: Notfall. Der Server schreibt dir eine Automation für Home Assistant. Antwortet er zehn Minuten lang nicht, fährt sie deine Markise ein. Auf der Seite Markise siehst du, ob sie wacht.
