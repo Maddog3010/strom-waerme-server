@@ -20,7 +20,7 @@ Unter „Quellen“ wählst du auch große Verbraucher und übernimmst die alten
 
 Tippe in der Leiste auf „Markise“ und wähle den Antrieb aus Home Assistant. Danach folgt die Fahrprobe: Der Server fährt kurz, und du sagst, ob sie herauskam oder hineinfuhr. Stelle dann die Windklasse ein und schalte „Schützen“ ein.
 
-Der Server fährt die Markise bei Böen über der Grenze sofort ein, bei angekündigtem Wind, Gewitter und Regen vorher und abends bei Sonnenuntergang. Ein eigener Windmesser macht den Schutz besser. Mit ihm kann der Server sie nach einem Probelauf bei Sonne auch ausfahren. Einen Windwächter am Motor ersetzt der Server nicht, denn ohne Strom, WLAN oder Home Assistant fährt er nichts.
+Der Server fährt die Markise bei Böen über der Grenze sofort ein, bei angekündigtem Wind, Gewitter und Regen vorher und abends bei Sonnenuntergang. Ein eigener Windmesser macht den Schutz besser. Mit ihm kann der Server sie nach einem Probelauf bei Sonne auch ausfahren. Für den Fall, dass der Server ausfällt, schreibt er dir auf der Seite eine Automation für Home Assistant. Einen Windwächter am Motor ersetzt der Server nicht, denn ohne Strom, WLAN oder Home Assistant fährt er nichts.
 
 ## Handys
 

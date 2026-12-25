@@ -23,7 +23,7 @@ from .kern.einstellungen import FELDER, Einstellungen
 from .kern.speicher import Protokoll, Speicher
 from .kern.updates import Updates
 from .module import gefahren as gf
-from .module import wetter
+from .module import notfall, wetter
 from .module.energie import SCHRITT, Energie
 from .module.markise import PLAETZE as markise_plaetze
 from .module.markise import Markise
@@ -556,7 +556,7 @@ async def modul(req):
     if m == "energie":
         return gut(**k.module.zeige(m), lage=k.energie.lage())
     if m == "markise":
-        return gut(**k.module.zeige(m), lage=k.markise.lage())
+        return gut(**k.module.zeige(m), lage={**k.markise.lage(), "notfall": notfall.stand(k)})
     return gut(**k.module.zeige(m), lage={**wetter.lage(k), "melden": k.meldestelle.kurz()})
 
 
@@ -564,6 +564,12 @@ def antrieb_von(req) -> str:
     if req.match_info["p"] not in markise_plaetze:
         raise web.HTTPNotFound
     return req.match_info["p"]
+
+
+@r.post("/api/markise/notfall")
+@admin
+async def markise_notfall(req):
+    return gut(**notfall.hole(req.app[K], text(await daten(req), "adresse")))
 
 
 @r.put("/api/markise/{p}")

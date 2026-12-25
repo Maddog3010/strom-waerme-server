@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.1.12
+
+- Neu: Notfall. Der Server schreibt dir eine Automation für Home Assistant. Antwortet er zehn Minuten lang nicht, fährt sie deine Markise ein. Auf der Seite Markise siehst du, ob sie wacht.
+- Neu: Drei Punkte im Fehler-Check: „Die Markise fährt nicht“, „Sie fährt zu oft“ und „Sie blieb draußen“.
+
 ## 0.1.11
 
 - Neu: Beschatten. Scheint die Sonne auf deine Terrasse und ist es ruhig, fährt der Server die Markise aus und danach wieder ein. Dafür braucht er einen eigenen Windmesser.

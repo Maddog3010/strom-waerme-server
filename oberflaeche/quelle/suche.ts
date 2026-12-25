@@ -13,6 +13,7 @@ const SEITEN: Treffer[] = [
   { t: "Markise", u: "Fahren und schützen", w: "ausfahren einfahren sonnenschutz beschattung terrasse schatten", b: "markise", ziel: "markise" },
   { t: "Quellen für Markise", u: "Antrieb, Windmesser, Regenmelder", w: "platz plätze motor somfy weitere markise", b: "zahn", ziel: "markise/plaetze", wer: "admin" },
   { t: "Sonne und Schatten", u: "Markise", w: "beschatten probelauf richtung terrasse süden westen", b: "sonne", ziel: "markise/sonne/antrieb", wer: "admin" },
+  { t: "Notfall für die Markise", u: "wenn der Server ausfällt", w: "automation yaml home assistant ausfall", b: "schild", ziel: "markise/notfall", wer: "admin" },
   { t: "Meldungen", u: "Handys, Ruhezeit, Erinnerungen", w: "handy push ruhe leise laut nachricht benachrichtigung probealarm", b: "ton", ziel: "melden", wer: "mensch" },
   { t: "Strom übrig", u: "Meldungen", w: "überschuss waschmaschine einspeisung", b: "energyMix", ziel: "melden", wer: "mensch" },
   { t: "Ungewöhnlicher Verbrauch", u: "Meldungen", w: "herd vergessen mehr", b: "haus", ziel: "melden", wer: "mensch" },

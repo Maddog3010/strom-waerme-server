@@ -135,6 +135,8 @@ Der Schlüssel von Tibber gilt für dein ganzes Tibber-Konto. Er bleibt auf dein
 
 ## Markise
 
+![Seite Markise](bilder/markise.jpg)
+
 Du brauchst eine Markise, die sich in Home Assistant aus- und einfahren lässt.
 
 1. Tippe in der Leiste auf **Markise** und wähle den Antrieb. Vorhersage, Windmesser und Regenmelder übernimmt der Server aus dem Modul Wetter, wenn sie dort schon sitzen.
@@ -173,6 +175,23 @@ Mit einem eigenen Windmesser kann der Server die Markise bei Sonne auch ausfahre
 Er fährt nur aus, wenn die Sonne zehn Minuten lang auf die Terrasse scheint, es warm genug ist, die Böen mindestens ein Viertel unter deiner Grenze bleiben und kein Regen in Sicht ist. Ist die Sonne weg, fährt er sie ein. Nach starkem Wind wartet er eine halbe Stunde. Mehr als sechs Fahrten am Tag macht er für den Schatten nicht.
 
 Fährst du selbst, lässt er sie bis zum nächsten Morgen um 5 Uhr in Ruhe. Schützen darf er sie weiter.
+
+### Wenn der Server ausfällt
+
+Ist der Server aus, kann er nichts mehr schützen. Dafür schreibt er dir eine Automation, die in Home Assistant läuft. Antwortet der Server zehn Minuten lang nicht, fährt sie die Markise ein.
+
+1. Tippe auf der Seite Markise auf **Und wenn der Server ausfällt?** und auf **Datei erstellen**.
+2. Lege die Datei `strom_waerme_notfall.yaml` neben deine `configuration.yaml` und trage dort ein:
+
+   ```yaml
+   homeassistant:
+     packages:
+       strom_waerme: !include strom_waerme_notfall.yaml
+   ```
+
+   Gibt es `homeassistant:` schon, ergänze nur die Zeilen darunter.
+3. Prüfe die Konfiguration und starte Home Assistant neu. Danach steht auf der Seite **Sie wacht**.
+4. Probiere es einmal aus: Fahre die Markise aus und führe die Automation „Markise Notfall“ in Home Assistant von Hand aus.
 
 Der Server ersetzt keinen Windwächter am Motor. Ohne Strom, WLAN oder Home Assistant fährt er nichts. Am Wandtablet gehen nur Einfahren und Anhalten.
 

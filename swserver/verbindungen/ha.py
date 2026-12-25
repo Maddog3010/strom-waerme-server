@@ -289,7 +289,7 @@ class HA:
 
     # ---- Laufende Werte
     async def _abonniere(self, l: Leitung) -> None:
-        ids = tuple(sorted({e["id"] for g in self.k.verb.gewaehlt() for e in self.entitaeten(g["fremd"])}))
+        ids = tuple(sorted({e["id"] for g in self.k.verb.gewaehlt() for e in self.entitaeten(g["fremd"])} | ({"automation.markise_notfall", "binary_sensor.markise_notfall_server"} if self.k.sp.wert("markise.notfall") else set())))
         if self.abo and self.abo[1] == ids:
             return
         if self.abo:

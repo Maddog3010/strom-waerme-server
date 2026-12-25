@@ -25,7 +25,7 @@ let schmaleLeiste = false; try { schmaleLeiste = localStorage.getItem("sw.leiste
 const UNTER: Record<string, [string, string]> = { "verbindungen/ha": ["Home Assistant", "verbindungen"], "verbindungen/geraete": ["Geräte auswählen", "verbindungen"], "verbindungen/dienst": ["Dienst verbinden", "verbindungen"], "verbindungen/ort": ["Dein Ort", "verbindungen"],
   "energie/plaetze": ["Quellen", "energie"], "energie/platz": ["Platz", "energie/plaetze"], "energie/alle": ["Gerät auswählen", "energie/plaetze"],
   "energie/verbraucher": ["Verbraucher", "energie/plaetze"], "energie/alt": ["Alte Werte", "energie/plaetze"],
-  "markise/plaetze": ["Quellen", "markise"], "markise/platz": ["Platz", "markise/plaetze"], "markise/alle": ["Gerät auswählen", "markise/plaetze"], "markise/probe": ["Fahrprobe", "markise"], "markise/grenzen": ["Grenzen", "markise"], "markise/sonne": ["Sonne", "markise"],
+  "markise/plaetze": ["Quellen", "markise"], "markise/platz": ["Platz", "markise/plaetze"], "markise/alle": ["Gerät auswählen", "markise/plaetze"], "markise/probe": ["Fahrprobe", "markise"], "markise/grenzen": ["Grenzen", "markise"], "markise/sonne": ["Sonne", "markise"], "markise/notfall": ["Notfall", "markise"],
   "wetter/plaetze": ["Quellen", "wetter"], "wetter/warnungen": ["Eigene Warnungen", "wetter"], "wetter/platz": ["Platz", "wetter/plaetze"], "wetter/alle": ["Gerät auswählen", "wetter/plaetze"], "tickets/neu": ["Neues Ticket", "tickets"] };
 wendeAn();
 

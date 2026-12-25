@@ -23,13 +23,13 @@ from starter.sicherung import liste as sicherungen
 from starter.sicherung import pruefe_datei
 
 from ..module import gefahren as gf
-from ..module import wetter
+from ..module import notfall, wetter
 from ..module.melden import in_ruhe
 from ..verbindungen.dienst import Stoerung
 
 FORM = 1
 MAX_ZEICHEN = 40_000
-GRUPPEN = {"anzeige": "Anzeige und Bedienung", "geraete": "Geräte und Verbindungen", "wetter": "Wetter und Warnungen", "energie": "Energie", "melden": "Meldungen", "server": "Server und Updates"}
+GRUPPEN = {"anzeige": "Anzeige und Bedienung", "geraete": "Geräte und Verbindungen", "wetter": "Wetter und Warnungen", "energie": "Energie", "markise": "Markise", "melden": "Meldungen", "server": "Server und Updates"}
 
 
 @dataclass
@@ -422,6 +422,101 @@ async def _(k, m):
     return [*r, Glied("Summe heute", f"{summe:.1f} von {t['summe']['last']:.1f} kWh im Haus".replace(".", ","), not zuviel, "einstellung", "Die Verbraucher zählen zusammen mehr als das ganze Haus. Vielleicht misst ein Gerät ein anderes mit, oder ein Sensor ist falsch gewählt.", zu)]
 
 
+# ---------------------------------------------------------------- Markise. Mehrere heißen hier „Markise 1“ und „Markise 2“, nie nach ihrem Namen.
+ZU_MARKISE = {"titel": "Zur Markise", "ziel": "markise"}
+
+
+def _markisen(k) -> list[tuple[str, str]]:
+    l = k.markise.besetzt()
+    return [(p, "" if len(l) == 1 else f"Markise {n}: ") for n, p in enumerate(l, 1)]
+
+
+def _keine() -> list[Glied]:
+    return [Glied("Einrichtung", "Es ist noch keine Markise ausgewählt", False, "einstellung", "Wähle zuerst den Antrieb deiner Markise aus.", ZU_MARKISE)]
+
+
+def _fahrprobe(k, p: str, n: str) -> Glied:
+    return Glied(n + "Fahrprobe", "bestanden" if k.markise.e(p)["raus"] else "fehlt noch", bool(k.markise.e(p)["raus"]), "einstellung", "Ohne Fahrprobe fährt der Server nichts.", {"titel": "Zur Fahrprobe", "ziel": "markise/probe/" + p})
+
+
+def _fahrten(k, p: str, tage: int = 7) -> list[dict]:
+    return k.sp.alle("SELECT zeit, ziel, wer, grund, stand, art FROM fahrt WHERE platz=? AND zeit>? ORDER BY zeit, id", p, int(time.time()) - tage * 86400)
+
+
+@punkt("markise.faehrt", "Die Markise fährt nicht", "Verbindung, Fahrprobe, Antrieb, Wetter")
+async def _(k, m):
+    if not (l := _markisen(k)):
+        return _keine()
+    r, jetzt = _ha(k), time.time()
+    if r[-1].ok is not True:
+        return r
+    for p, n in l:
+        s, e, f = k.markise.stand(p), k.markise.e(p), _fahrten(k, p)
+        r += [Glied(n + "Antrieb", "meldet sich" if s["da"] else "ist nicht erreichbar", s["da"], "geraet", "Home Assistant erreicht den Antrieb gerade nicht. Prüfe dort Strom und Funk des Antriebs.", ZU_MARKISE), _fahrprobe(k, p, n)]
+        fehlt = sum(x["stand"] == "fehlt" for x in f)
+        r.append(Glied(n + "Fahrten", f"{fehlt} von {len(f)} in sieben Tagen kamen nicht an" if fehlt else f"{len(f)} in sieben Tagen, keine blieb aus", not fehlt, "geraet", "Der Antrieb nimmt Befehle an, kommt aber nicht an. Fahre ihn einmal in Home Assistant. Geht es dort auch nicht, liegt es am Antrieb.", ZU_MARKISE))
+        if g := k.markise.gruende(p, jetzt):
+            r.append(Glied(n + "Ausfahren", f"gerade gesperrt oder nur mit Rückfrage: {g[0]['text']}", None))
+        if e["stufe"] == "beschatten":
+            h = "Du hast selbst gefahren, bis morgen früh wartet er" if k.markise._hand_bis(p, jetzt) else k.markise.hindernis(p, e, k.markise.umwelt(jetzt), jetzt, False) if s["drin"] else ""
+            r.append(Glied(n + "Beschatten", f"gerade nicht: {h}" if h else "nichts spricht dagegen", None if h else True))
+        else:
+            r.append(Glied(n + "Von selbst ausfahren", "ist nicht eingeschaltet, das macht erst die Stufe „Schützen und beschatten“", None))
+        r.append(Glied(n + "Rückmeldung", "Der Antrieb meldet, wo er steht" if s["sicher"] else "Der Antrieb meldet nicht, wo er steht. Der Server zählt deshalb seine Befehle", True if s["sicher"] else None))
+    return r
+
+
+@punkt("markise.oft", "Sie fährt zu oft", "Fahrten, Gründe, andere Regeln")
+async def _(k, m):
+    if not (l := _markisen(k)):
+        return _keine()
+    r = []
+    for p, n in l:
+        f, e = _fahrten(k, p), k.markise.e(p)
+        von_ihm = [x for x in f if x["wer"] == "Server"]
+        tage: dict = {}
+        for x in von_ihm:
+            t = dt.datetime.fromtimestamp(x["zeit"], k.e.zone).date()
+            tage[t] = tage.get(t, 0) + 1
+        warum: dict = {}
+        for x in von_ihm:
+            warum[x["art"]] = warum.get(x["art"], 0) + 1
+        wort = {"boe": "Böen", "wind": "angesagter Wind", "gewitter": "Gewitter", "regen": "Regen", "abend": "Abend", "blind": "fehlende Werte", "schatten": "Schatten", "": "anderes"}
+        # Fährt kurz nach dem Server jemand ohne Namen wieder zurück, arbeitet meist eine zweite Regel dagegen
+        gegen = sum(b["wer"] == "Hand" and a["wer"] == "Server" and b["zeit"] - a["zeit"] < 900 and (a["ziel"] == 0) != (b["ziel"] == 0) for a, b in zip(f, f[1:]))
+        r += [Glied(n + "Fahrten", f"{len(von_ihm)} vom Server in sieben Tagen, höchstens {max(tage.values(), default=0)} an einem Tag", True),
+              Glied(n + "Gründe", ", ".join(f"{wort.get(a, a)} {z}-mal" for a, z in sorted(warum.items(), key=lambda x: -x[1])) or "keine", True),
+              Glied(n + "Andere Regeln", f"{gegen}-mal fuhr sie kurz danach wieder zurück" if gegen > 1 else "nichts fährt dagegen", gegen < 2, "einstellung", "Etwas anderes fährt deine Markise auch, zum Beispiel eine Automation oder die Integration in Home Assistant. Schalte die Regel dort ab.", ZU_MARKISE)]
+        if e["klasse"] in ("?", "0") and warum.get("boe", 0) + warum.get("wind", 0) > 4:
+            r.append(Glied(n + "Grenze", f"{e['grenze']} km/h, vorsichtig gewählt", False, "einstellung", "Sie fährt oft wegen Wind ein. Sieh auf dem Typenschild nach der Windklasse. Verträgt sie mehr, kannst du die Grenze höher stellen.", {"titel": "Zu den Grenzen", "ziel": "markise/grenzen/" + p}))
+        else:
+            r.append(Glied(n + "Grenze", f"{e['grenze']} km/h", True))
+    return r
+
+
+@punkt("markise.draussen", "Sie blieb draußen", "Stufe, Windmesser, Meldungen, Notfall")
+async def _(k, m):
+    if not (l := _markisen(k)):
+        return _keine()
+    jetzt = time.time()
+    u, r = k.markise.umwelt(jetzt), [Glied("Wächter", "läuft" if "Markise" not in k.dienste_fehler else "ist gestört", "Markise" not in k.dienste_fehler)]
+    r += _ha(k)
+    for p, n in l:
+        e, f = k.markise.e(p), _fahrten(k, p)
+        r += [_fahrprobe(k, p, n), Glied(n + "Stufe", {"knoepfe": "Nur Knöpfe", "schuetzen": "Schützen", "beschatten": "Schützen und beschatten"}[e["stufe"]], e["stufe"] != "knoepfe", "einstellung", "Mit „Nur Knöpfe“ fährt der Server nie von selbst ein. Wähle „Schützen“.", ZU_MARKISE)]
+        aus = [t for a, t in (("regen", "Regen"), ("gewitter", "Gewitter"), ("abend", "Abend")) if not e[a]]
+        t = k.sp.wert("markise.trotz." + p) or {}
+        r += [Glied(n + "Regeln", f"ausgeschaltet: {', '.join(aus)}" if aus else "alle an", None if aus else True),
+              Glied(n + "Bewusst ausgefahren", "Beim Ausfahren regnete es schon oder es war Abend. Deshalb fährt er aus diesem Grund bis morgen früh nicht ein." if t.get("bis", 0) > jetzt and t.get("arten") else "nein", None if t.get("bis", 0) > jetzt and t.get("arten") else True),
+              Glied(n + "Einfahren", "kam zuletzt nicht an" if (z := next((x for x in reversed(f) if x["ziel"] == 0), None)) and z["stand"] == "fehlt" else "kam zuletzt an" if z else "gab es in sieben Tagen nicht", not z or z["stand"] != "fehlt", "geraet", "Der Antrieb ist nach zwei Versuchen nicht eingefahren. Prüfe Strom, Funk und ob etwas klemmt.", ZU_MARKISE)]
+    r += [Glied("Vorhersage", "ist da" if u["vorhersage"] else "fehlt gerade", u["vorhersage"], "geraet", "Ohne Vorhersage sieht der Server Wind nicht kommen.", ZU_WETTER),
+          Glied("Windmesser", "keiner. Böen direkt am Haus sieht der Server dann nicht" if not u["wind"] or not u["wind"]["eigen"] else "misst" if u["wind"].get("frisch", True) else "hat sich seit Stunden nicht gerührt", None if not u["wind"] or not u["wind"]["eigen"] else u["wind"].get("frisch", True), "geraet", "Dein Windmesser liefert seit Stunden denselben Wert. Prüfe Batterie und Funk.", {"titel": "Zu den Quellen", "ziel": "markise/plaetze"})]
+    laut = not k.e["m_leise"] and any(x["an"] and x["markise"] for x in k.meldestelle.empfaenger())
+    nf = notfall.stand(k)["art"]
+    return [*r, Glied("Meldung aufs Handy", "kommt, wenn sie draußen bleibt" if laut else "kommt nicht", laut, "einstellung", "Der Server ist leise geschaltet, oder kein Handy will Meldungen zur Markise.", ZU_MELDEN),
+            Glied("Notfall-Automation", {"laeuft": "wacht in Home Assistant", "fehlt": "ist nicht eingerichtet. Fällt der Server aus, bleibt sie draußen", "aus": "ist in Home Assistant ausgeschaltet", "blind": "erreicht den Server nicht", "alt": "passt nicht mehr zu deinen Markisen", "unbekannt": "gerade nicht zu sehen"}[nf], True if nf == "laeuft" else None if nf in ("fehlt", "unbekannt") else False, "einstellung", "Hole die Datei neu und ersetze sie in Home Assistant." if nf != "aus" else "Schalte die Automation „Markise Notfall“ in Home Assistant wieder ein.", {"titel": "Zum Notfall", "ziel": "markise/notfall"})]
+
+
 # ---------------------------------------------------------------- Meldungen. Namen von Handys stehen hier nie.
 ZU_MELDEN = {"titel": "Zu den Meldungen", "ziel": "melden"}
 
@@ -616,7 +711,7 @@ async def pruefe(k, i: str, mess: dict) -> dict:
 
 
 async def pruefe_alles(k, mess: dict) -> dict:
-    funde = [r for i in PUNKTE if PUNKTE[i]["messung"] in ("", "seite") and i != "anzeige.lesbar" and (r := await pruefe(k, i, mess))["ergebnis"] != "nichts"]
+    funde = [r for i in PUNKTE if PUNKTE[i]["messung"] in ("", "seite") and i != "anzeige.lesbar" and (r := await pruefe(k, i, mess))["ergebnis"] != "nichts" and not (i.startswith("markise.") and r["ergebnis"] == "einstellung")]      # keine Markise oder „Nur Knöpfe“ ist eine Wahl, kein Fehler
     art = next((a for a in ("programm", "geraet", "einstellung") if any(f["ergebnis"] == a for f in funde)), "nichts")
     return {"punkt": "alles", "titel": "Alles geprüft", "ergebnis": art, "ueberschrift": f"{len(funde)} Auffälligkeiten" if len(funde) > 1 else funde[0]["ueberschrift"] if funde else ERGEBNIS["nichts"],
             "text": funde[0]["text"] if len(funde) == 1 else "" if funde else "Alles, was sich ohne deine Hilfe prüfen lässt, ist in Ordnung.",

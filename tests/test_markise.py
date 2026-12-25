@@ -1,10 +1,13 @@
 import asyncio
 import datetime as dt
+import json
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from swserver.module import markise as mk
+from swserver.module import notfall
 from swserver.verbindungen import ha as haus
 from swserver.verbindungen.dienst import Stoerung
 
@@ -641,3 +644,93 @@ def test_sonnenstaerke():
     x = {"e": "a", "id": "sensor.solar", "name": "Solarstrahlung", "bereich": "sensor", "klasse": "irradiance", "zustand": "512.4", "einheit": "W/m²", "rubrik": "", "zeit": 0}
     assert sonnenstaerke([x]) == 512 and sonnenstaerke([{**x, "klasse": "illuminance", "zustand": "60000", "einheit": "lx"}]) == 500
     assert sonnenstaerke([{**x, "zustand": "unavailable"}]) is None and sonnenstaerke([]) is None
+
+
+# ---- Fehler-Check und Notfall
+async def pruefe(z, p):
+    return (await z.c.ruf("pruefung", {"punkt": "markise." + p}))["ergebnis"]
+
+
+async def test_check_ohne_markise(an):
+    for p in ("faehrt", "oft", "draussen"):
+        r = (await an.ruf("pruefung", {"punkt": "markise." + p}))["ergebnis"]
+        assert r["ergebnis"] == "einstellung" and r["aktion"]["ziel"] == "markise"
+    alles = (await an.ruf("pruefung", {"punkt": "alles"}))["ergebnis"]
+    assert not [g for g in alles["kette"] if "arkise" in g["name"] or "Sie " in g["name"]]        # wer keine hat, dem fehlt nichts
+
+
+async def test_check_faehrt_nicht(ohne):
+    x = await ohne()
+    r = await pruefe(x, "faehrt")
+    assert "Fahrprobe" in r["text"] and r["aktion"]["ziel"] == "markise/probe/antrieb"
+    await x.c.ruf("markise/antrieb/probe", {"was": "open"})
+    await x.c.ruf("markise/antrieb/probe", {"sah": "raus"})
+    assert (await pruefe(x, "faehrt"))["ergebnis"] == "nichts"
+    x.k.sp.tu("INSERT INTO fahrt(zeit, platz, ziel, wer, grund, stand) VALUES(?,'antrieb',0,'Server','x','fehlt')", int(mk.time.time()))
+    r = await pruefe(x, "faehrt")
+    assert r["ergebnis"] == "geraet" and "liegt es am Antrieb" in r["text"]
+
+
+async def test_check_faehrt_zu_oft(z, monkeypatch):
+    import time
+    assert (await pruefe(z, "oft"))["ergebnis"] == "nichts"
+    t = int(time.time()) - 3600
+    for i in range(3):
+        for d, ziel, wer, art in ((0, 0, "Server", "boe"), (60, 100, "Hand", "")):
+            z.k.sp.tu("INSERT INTO fahrt(zeit, platz, ziel, wer, grund, stand, art) VALUES(?,'antrieb',?,?,'','ok',?)", t + i * 600 + d, ziel, wer, art)
+    r = await pruefe(z, "oft")
+    assert r["ergebnis"] == "einstellung" and "Schalte die Regel dort ab" in r["text"]
+    z.k.sp.tu("DELETE FROM fahrt WHERE wer='Hand'")
+    assert (await pruefe(z, "oft"))["ergebnis"] == "nichts"
+    await z.c.ruf("markise/antrieb", {"klasse": "?"}, "PUT")
+    for i in range(3):
+        z.k.sp.tu("INSERT INTO fahrt(zeit, platz, ziel, wer, grund, stand, art) VALUES(?,'antrieb',0,'Server','','ok','wind')", t + i)
+    assert "Typenschild" in (await pruefe(z, "oft"))["text"]
+
+
+async def test_check_blieb_draussen(z):
+    r = await pruefe(z, "draussen")
+    assert r["ergebnis"] == "nichts" and [g for g in r["kette"] if g["name"] == "Notfall-Automation"][0]["ok"] is None
+    await z.c.ruf("einstellungen", {"m_leise": True}, "PUT")
+    assert "leise" in (await pruefe(z, "draussen"))["text"]
+    await z.c.ruf("markise/antrieb", {"stufe": "knoepfe"}, "PUT")
+    r = await pruefe(z, "draussen")
+    assert "Nur Knöpfe" in r["text"]
+    b = json.dumps((await z.c.ruf("pruefung", {"punkt": "markise.draussen"}))["bericht"], ensure_ascii=False)
+    assert "Markise Terrasse" not in b and "Station Garten" not in b
+
+
+async def test_notfall_datei(z):
+    d = await z.c.ruf("markise/notfall", {"adresse": "192.168.1.20:8099/irgendwas"})
+    y = yaml.safe_load(d["inhalt"])
+    assert y["rest"][0]["resource"] == "http://192.168.1.20:8099/api/gesund" and d["datei"].endswith(".yaml")
+    a = y["automation"][0]
+    assert a["actions"][0]["then"][0] | {"continue_on_error": 1} == {"action": "cover.close_cover", "continue_on_error": 1, "target": {"entity_id": "cover.markise"}}
+    assert "current_position" in a["actions"][0]["if"][0]["value_template"]
+    for falsch in ("", "http://", "ftp://x", "a b", 'x"\n  - evil: 1', "http://x:99999", "http://nutzer:wort@{{x}}"):
+        await z.c.ruf("markise/notfall", {"adresse": falsch}, status=400)
+    assert "@" not in (await z.c.ruf("markise/notfall", {"adresse": "http://ich:geheim@haus:80"}))["inhalt"]
+
+
+async def test_notfall_umgedreht(z):
+    z.m._merke("antrieb", raus="close", um=True)
+    i = (await z.c.ruf("markise/notfall", {"adresse": "haus"}))["inhalt"]
+    assert "cover.open_cover" in i and "(p - 100)" in i and "s != 'open'" in i
+
+
+async def test_notfall_stand(z):
+    n = lambda: notfall.stand(z.k)["art"]  # noqa: E731
+    assert n() == "fehlt"
+    await z.c.ruf("markise/notfall", {"adresse": "haus"})
+    ha = z.k.verb.ha
+    ha.zustaende |= {notfall.AUTOMATION: {"s": "on", "a": {}}, notfall.WAECHTER: {"s": "on", "a": {}}}
+    assert n() == "laeuft"
+    ha.zustaende[notfall.WAECHTER] = {"s": "unavailable", "a": {}}
+    assert n() == "blind"
+    ha.zustaende[notfall.AUTOMATION] = {"s": "off", "a": {}}
+    assert n() == "aus"
+    ha.zustaende |= {notfall.AUTOMATION: {"s": "on", "a": {}}, notfall.WAECHTER: {"s": "on", "a": {}}}
+    z.m._merke("antrieb", raus="close")
+    assert n() == "alt"
+    await z.c.ruf("markise/antrieb", {"stufe": "knoepfe"}, "PUT")
+    await z.c.ruf("markise/notfall", {"adresse": "haus"}, status=400)

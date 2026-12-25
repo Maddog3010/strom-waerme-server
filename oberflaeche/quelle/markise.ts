@@ -45,11 +45,11 @@ export function knoepfe(s: Seite, m: any, tablet: boolean) {
 
 interface Probe { p: string; was: string; schritt: "start" | "frage" | "nichts"; angehalten?: boolean }
 class Markise extends Seite {
-  static properties = { ...Seite.properties, zieht: { state: true }, probe: { state: true }, welche: { state: true } };
-  declare zieht: number | null; declare probe: Probe | null; declare welche: string;
+  static properties = { ...Seite.properties, zieht: { state: true }, probe: { state: true }, welche: { state: true }, datei: { state: true } };
+  declare zieht: number | null; declare probe: Probe | null; declare welche: string; declare datei: { datei: string; inhalt: string; adresse: string } | null;
   private uhr = 0;
   hoert = ["markise", "verbindungen", "werte", "melden", "einstellungen"];
-  constructor() { super(); this.zieht = null; this.probe = null; this.welche = ""; }
+  constructor() { super(); this.zieht = null; this.probe = null; this.welche = ""; this.datei = null; }
   connectedCallback() { super.connectedCallback(); this.uhr = window.setInterval(() => this.lade(), 60000); }
   disconnectedCallback() { super.disconnectedCallback(); clearInterval(this.uhr); }
   async hole() { return ruf("module/markise"); }
@@ -61,6 +61,7 @@ class Markise extends Seite {
     if (was === "plaetze") return this.plaetze();
     if (was === "probe" && m) return this.fahrprobe(m);
     if (was === "grenzen" && m) return this.grenzen(m);
+    if (was === "notfall") return this.notfall();
     if (was === "sonne" && m) return this.sonne(m);
     if (!this.admin && !d.bereit) return html`<section class="k schmal"><h3>Noch nicht eingerichtet</h3><p class="m">Ein Admin muss zuerst die Markise auswählen.</p></section>`;
     if (!d.bereit || (!d.gefuehrt && this.admin)) return html`<sw-fuehrung modul="markise" .plaetze=${d.plaetze.filter((x: any) => !x.mehr && !x.geerbt)} .fertig=${() => this.lade()}></sw-fuehrung>`;
@@ -68,7 +69,7 @@ class Markise extends Seite {
     return html`<div class="stapel">${l.length > 1 ? html`<div class="k reiter" role="group" aria-label="Markise wählen">${l.map((x: any) => html`<button aria-pressed=${x === j} @click=${() => { this.welche = x.platz; this.zieht = null; }}>${x.name}</button>`)}</div>` : nothing}
       ${this.held(j, tablet)}${j.probe ? html`<div class="heute"><div class="stapel">${this.kacheln(j)}${this.tag(j)}${this.probelauf(j)}</div>
       <div class="stapel seite">${this.dagegen(j)}${this.deineHand(j)}${this.stufe(j)}${this.verlauf(j)}${this.admin ? html`<div class="r dreier spaet"><button class="b w1" @click=${weg("markise/grenzen/" + j.platz)}>${linie("wind")}Grenzen</button><button class="b w1" @click=${weg("markise/plaetze")}>${linie("zahn")}Quellen</button><button class="b w1" @click=${weg("melden")}>${linie("ton")}Meldungen</button></div>` : nothing}
-        <p class="mm mitte spaet">Der Server ersetzt keinen Windwächter am Motor. Fällt WLAN, Strom oder Home Assistant aus, fährt er nichts.</p></div></div>` : nothing}</div>`;
+        ${this.notfallKarte(j)}<p class="mm mitte spaet">Der Server ersetzt keinen Windwächter am Motor. Fällt WLAN, Strom oder Home Assistant aus, fährt er nichts.</p></div></div>` : nothing}</div>`;
   }
   private held(m: any, tablet: boolean) {
     const s = m.stand, z = this.zieht ?? s.pos ?? 0;
@@ -187,6 +188,29 @@ class Markise extends Seite {
         <section class="k"><h2>Wann er bei Wind fährt</h2><p class="m">Sofort, wenn eine Böe die Grenze erreicht. Kündigt die Vorhersage solche Böen an, fährt sie ${this.d.lage.wind?.eigen ? "eine halbe Stunde" : "eine Stunde"} vorher ein.${this.d.lage.wind?.eigen ? "" : " Mit einem eigenen Windmesser reicht eine halbe Stunde."}</p></section>
         ${m.stufe === "knoepfe" ? html`<button class="b h voll" ?disabled=${fest} @click=${async () => { if (await this.setze(m.platz, { stufe: "schuetzen" }, "Der Server schützt sie jetzt")) geh("markise"); }}>${linie("schild")}Jetzt schützen</button><button class="b voll" @click=${weg("markise")}>Erst einmal nur Knöpfe</button>` : html`<button class="b voll" @click=${weg("markise")}>Fertig</button>`}
         <button class="b voll" @click=${weg("markise/probe/" + m.platz)}>Fahrprobe wiederholen</button></div></div>`;
+  }
+  // ---- Wenn der Server ausfällt
+  private notfallKarte(m: any) {
+    const n = this.d.lage.notfall;
+    if (!this.admin || !schuetzt(m)) return nothing;
+    const [b, f, t, u]: [Symbol, string, string, string] = n.art === "laeuft" ? ["ok", GRUEN, "Notfall ist abgesichert", "Fällt der Server aus, fährt Home Assistant sie ein"] : n.art === "fehlt" ? ["schild", BLAU, "Und wenn der Server ausfällt?", "Eine Automation in Home Assistant fährt sie dann ein"]
+      : n.art === "unbekannt" ? ["uhr", GRAU, "Notfall", "gerade nicht zu sehen"] : ["achtung", ORANGE, "Notfall-Automation prüfen", { aus: "Sie ist in Home Assistant ausgeschaltet", blind: "Sie erreicht den Server nicht", alt: "Sie passt nicht mehr zu deinen Einstellungen" }[n.art as string] ?? ""];
+    return html`<a class="k karte spaet" href="/markise/notfall" @click=${weg("markise/notfall")}>${glas(b, f, 42)}<div class="w1"><b>${t}</b><span class="mm">${u}</span></div>${linie("vor", 18)}</a>`;
+  }
+  private notfall() {
+    const n = this.d.lage.notfall, x = this.datei, zeile = "homeassistant:\n  packages:\n    strom_waerme: !include strom_waerme_notfall.yaml";
+    const kopiere = async (t: string) => { try { await navigator.clipboard.writeText(t); sag("Kopiert"); } catch { sag("Kopieren geht hier nicht. Markiere den Text von Hand."); } };
+    const sicher = window.isSecureContext;      // nur dann darf eine Seite in die Zwischenablage schreiben
+    const wort: Record<string, [Symbol, string, string, string]> = { laeuft: ["ok", GRUEN, "Sie wacht", "Die Automation ist da, eingeschaltet und erreicht den Server."], fehlt: ["uhr", GRAU, "Noch nicht eingerichtet", "Home Assistant kennt die Automation noch nicht."], aus: ["achtung", ORANGE, "Sie ist ausgeschaltet", "Schalte „Markise Notfall“ in Home Assistant unter Automationen wieder ein."],
+      blind: ["achtung", ORANGE, "Sie erreicht den Server nicht", "Prüfe die Adresse, hole die Datei neu und ersetze sie. Solange fährt sie die Markise nach zehn Minuten ein."], alt: ["achtung", ORANGE, "Sie passt nicht mehr", "An deinen Markisen hat sich etwas geändert. Hole die Datei neu und ersetze sie."], unbekannt: ["uhr", GRAU, "Gerade nicht zu sehen", "Home Assistant ist nicht verbunden."] };
+    const [b, f, t, u] = wort[n.art];
+    return html`<div class="g2"><div class="stapel"><section class="k"><div class="r">${glas(b, f, 46)}<div class="w1"><h3>${t}</h3><p class="m">${u}</p></div></div></section>
+        <section class="k"><h2>Was sie tut</h2><p class="m">Ist der Server aus, kann er nichts mehr schützen. Diese Automation läuft deshalb in Home Assistant. Antwortet der Server zehn Minuten lang nicht, fährt sie deine Markise ein, auch bei schönem Wetter. Nach einer halben Stunde lässt sie dich wieder selbst fahren.</p><p class="m" style="margin-top:8px">Einen Neustart oder ein Update merkt sie nicht, das dauert nur kurz.</p></section>
+        <form class="k" @submit=${(e: Event) => { e.preventDefault(); const a = new FormData(e.target as HTMLFormElement).get("adresse"); this.tue(async () => { this.datei = await ruf("markise/notfall", { adresse: a }); await this.lade(); }); }}><h2>1. Datei erstellen</h2><label class="feld">Adresse dieses Servers<input name="adresse" required maxlength="200" autocapitalize="off" autocomplete="off" spellcheck="false" .value=${n.adresse || location.origin}><span class="mm">So muss Home Assistant ihn erreichen. Eine Adresse mit Zahlen ist sicherer als eine mit „.local“.</span></label>
+          <button class="b h voll" ?disabled=${this.tut || !n.moeglich}>Datei erstellen</button>${n.moeglich ? nothing : html`<p class="mm">Schalte zuerst bei deiner Markise „Schützen“ ein.</p>`}</form></div>
+      <div class="stapel">${x ? html`<section class="k"><h2>${x.datei}</h2><div class="r um"><button class="b h" @click=${() => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([x.inhalt], { type: "text/yaml" })); a.download = x.datei; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }}>${linie("runter")}Speichern</button>${sicher ? html`<button class="b" @click=${() => kopiere(x.inhalt)}>Kopieren</button>` : nothing}</div><pre style="margin-top:12px" tabindex="0">${x.inhalt}</pre></section>` : nothing}
+        <section class="k"><h2>2. In Home Assistant eintragen</h2><ol class="folge"><li>Lege die Datei neben deine <b>configuration.yaml</b>. Das geht zum Beispiel mit der App „File editor“ oder „Studio Code Server“.</li><li>Trage in der configuration.yaml diese Zeilen ein:<pre style="margin:8px 0" tabindex="0">${zeile}</pre>Gibt es <b>homeassistant:</b> dort schon, ergänze nur die Zeilen darunter. Gibt es auch <b>packages:</b>, dann nur die letzte.</li><li>Öffne „Entwicklerwerkzeuge“, prüfe die Konfiguration und starte Home Assistant neu.</li></ol></section>
+        <section class="k"><h2>3. Einmal ausprobieren</h2><p class="m">Nach ein bis zwei Minuten steht oben „Sie wacht“. Fahre die Markise dann aus, öffne in Home Assistant die Automation „Markise Notfall“ und führe sie dort von Hand aus. Sie muss einfahren.</p></section></div></div>`;
   }
   private plaetze() {
     const l = this.d.plaetze, mehr = l.filter((x: any) => x.mehr), frei = mehr.find((x: any) => !x.inhalt);
