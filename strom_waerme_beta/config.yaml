@@ -1,0 +1,27 @@
+{
+  "name": "Strom & Wärme (Beta)",
+  "version": "0.1.16",
+  "slug": "strom_waerme_beta",
+  "description": "Wetter, Warnungen und Meldungen fürs ganze Haus, auch am Wandtablet.",
+  "url": "https://github.com/Maddog3010/strom-waerme-server",
+  "arch": [
+    "amd64",
+    "aarch64"
+  ],
+  "image": "ghcr.io/maddog3010/strom-waerme-server",
+  "startup": "application",
+  "boot": "auto",
+  "ports": {
+    "8099/tcp": 8099
+  },
+  "webui": "http://[HOST]:[PORT:8099]",
+  "watchdog": "http://[HOST]:[PORT:8099]/api/gesund",
+  "homeassistant_api": true,
+  "backup": "cold",
+  "timeout": 40,
+  "environment": {
+    "SW_DATEN": "/data",
+    "SW_LAEUFT_AUF": "ha",
+    "SW_KANAL": "beta"
+  }
+}
