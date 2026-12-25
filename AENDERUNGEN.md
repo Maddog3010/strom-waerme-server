@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.1.10
+
+- Neu: Modul Markise. Der Server fährt deine Markise aus Home Assistant ein, bevor Böen, Gewitter oder Regen ihr schaden, und abends bei Sonnenuntergang.
+- Neu: Fahrprobe. Du siehst einmal zu, danach kennt der Server die richtige Richtung. Ohne Probe fährt nichts.
+- Neu: Die Grenze richtet sich nach der Windklasse deiner Markise. Bis zu drei Markisen, jede mit eigener Grenze.
+- Neu: Ausfahren, Anhalten und Einfahren vom Handy aus. Am Wandtablet gehen nur Einfahren und Anhalten.
+- Neu: Der Tag als Bild, mit Böen, Regen und Fahrten. Jede Fahrt steht mit ihrem Grund im Verlauf.
+- Neu: Kommt die Markise bei Gefahr nicht an, versucht der Server es noch einmal und meldet sich dann auf den Handys.
+- Geändert: Der Server liest in Home Assistant nicht mehr nur, er fährt auch die Markise, die du auswählst. Alle anderen Antriebe, auch Tore, bleiben gesperrt.
+
 ## 0.1.9
 
 - Neu: Der Server sieht jetzt aus wie die Integration. Bunte Symbole, Kopfleiste, Kacheln mit farbigen Zahlen und das Haus, das zum Wetter passt.

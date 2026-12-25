@@ -1,7 +1,8 @@
 """Home Assistant als Quelle: Geräteliste wie unter „Geräte & Dienste“ und laufende Werte der ausgewählten Geräte.
 
-Der Server schaltet nichts. Jeder Befehl, der nicht in ERLAUBT steht, wird abgewiesen, bevor er das Haus verlässt.
-Einzige Ausnahme sind Meldungen an Handys mit der Home-Assistant-App (notify.mobile_app_…).
+Der Server liest. Jeder Befehl, der nicht in ERLAUBT steht, wird abgewiesen, bevor er das Haus verlässt.
+Zwei Ausnahmen gibt es: Meldungen an Handys mit der Home-Assistant-App (notify.mobile_app_…) und vier Fahrbefehle für genau
+die Antriebe, die auf einem Platz im Modul Markise sitzen.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from .dienst import LOG, Stoerung
 
 ERLAUBT = {"config_entries/get", "manifest/list", "config/device_registry/list", "config/entity_registry/list", "config/area_registry/list", "get_states", "subscribe_entities", "subscribe_events", "unsubscribe_events", "get_services",
            "energy/get_prefs", "recorder/list_statistic_ids", "recorder/statistics_during_period"}
+FAHREN = {"open": "open_cover", "close": "close_cover", "stop": "stop_cover", "stellung": "set_cover_position"}
 HANDY = re.compile(r"mobile_app_[a-z0-9_]{1,80}")
 UNGEEIGNET = {"automation", "script", "scene", "update", "button", "event", "zone", "conversation", "tts", "stt", "todo", "persistent_notification", "tag", "image", "ai_task"}
 MAX_NACHRICHT = 64 * 1024 * 1024
@@ -56,6 +58,7 @@ class Leitung:
     def __init__(self, ws: aiohttp.ClientWebSocketResponse, version: str) -> None:
         self.ws, self.version = ws, version
         self.nr, self.offen, self.abos = 0, {}, {}
+        self.fahrbar = lambda _: False
 
     @classmethod
     async def auf(cls, http: aiohttp.ClientSession, url: str, schluessel: str) -> "Leitung":
@@ -101,8 +104,21 @@ class Leitung:
                     f.set_exception(Stoerung("Die Verbindung zu Home Assistant ist abgebrochen."))
             self.offen.clear()
 
+    def _darf(self, typ: str, x: dict) -> bool:
+        if typ in ERLAUBT:
+            return True
+        if typ != "call_service":
+            return False
+        if x.get("domain") == "notify":
+            return bool(HANDY.fullmatch(str(x.get("service")))) and set(x) == {"domain", "service", "service_data"}
+        if x.get("domain") != "cover" or x.get("service") not in FAHREN.values() or set(x.get("target") or {}) != {"entity_id"}:
+            return False
+        daten, i = x.get("service_data"), x["target"]["entity_id"]
+        passt = isinstance(daten, dict) and set(daten) == {"position"} and type(daten["position"]) is int and 0 <= daten["position"] <= 100 if x["service"] == "set_cover_position" else daten is None
+        return passt and isinstance(i, str) and i.startswith("cover.") and self.fahrbar(i)
+
     async def frage(self, typ: str, abo=None, **x):
-        if typ not in ERLAUBT and not (typ == "call_service" and x.get("domain") == "notify" and HANDY.fullmatch(str(x.get("service"))) and set(x) == {"domain", "service", "service_data"}):
+        if not self._darf(typ, x):
             raise PermissionError(typ)
         self.nr += 1
         i, f = self.nr, asyncio.get_running_loop().create_future()
@@ -115,7 +131,9 @@ class Leitung:
         except (ConnectionError, RuntimeError) as err:
             raise Stoerung("Die Verbindung zu Home Assistant ist abgebrochen.") from err
         except asyncio.TimeoutError as err:
-            raise Stoerung("Home Assistant antwortet nicht.") from err
+            f = Stoerung("Home Assistant antwortet nicht.")
+            f.offen = True                                  # abgeschickt ist der Befehl, nur die Antwort fehlt
+            raise f from err
         finally:
             self.offen.pop(i, None)
         return i if abo else r
@@ -178,6 +196,7 @@ class HA:
 
     async def _sitzung(self) -> None:
         self.leitung = l = await (direkt(self.k.http) if self.url == SUPERVISOR else Leitung.auf(self.k.http, self.url, self.schluessel))
+        l.fahrbar = self.k.markise.fahrbar
         lesen = asyncio.create_task(l.lies())
         pflege = asyncio.create_task(self._pflege(l))
         try:
@@ -262,6 +281,12 @@ class HA:
             raise Stoerung("Home Assistant ist gerade nicht verbunden.")
         await self.leitung.frage("call_service", domain="notify", service=dienst, service_data=daten)
 
+    async def fahre(self, eid: str, was: str, stellung: int | None = None) -> None:
+        """Bewegt einen Antrieb. Ob er bewegt werden darf, prüft die Leitung bei jedem Befehl."""
+        if not self.leitung:
+            raise Stoerung("Home Assistant ist gerade nicht verbunden.")
+        await self.leitung.frage("call_service", domain="cover", service=FAHREN[was], target={"entity_id": eid}, **({"service_data": {"position": stellung}} if was == "stellung" else {}))
+
     # ---- Laufende Werte
     async def _abonniere(self, l: Leitung) -> None:
         ids = tuple(sorted({e["id"] for g in self.k.verb.gewaehlt() for e in self.entitaeten(g["fremd"])}))
@@ -301,7 +326,7 @@ class HA:
         if geraet and n.lower().startswith(geraet.lower() + " "):
             n = n[len(geraet) + 1:]
         return {"e": x.get("id") or i, "id": i, "name": n[:80], "bereich": i.split(".")[0], "klasse": a.get("device_class") or "", "zustand": z.get("s"), "einheit": a.get("unit_of_measurement") or "",
-                "rubrik": x.get("entity_category") or "", "zeit": z.get("t") or 0}
+                "rubrik": x.get("entity_category") or "", "attr": a if i.startswith("cover.") else {}, "zeit": z.get("t") or 0}
 
     def entitaeten(self, fremd: str) -> list[dict]:
         """Alle benutzbaren Entitäten eines Geräts. „e:…“ ist eine einzelne Entität ohne Gerät."""

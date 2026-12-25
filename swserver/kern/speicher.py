@@ -55,6 +55,11 @@ SCHRITTE = [
     """
     ALTER TABLE empfaenger ADD COLUMN strom INTEGER NOT NULL DEFAULT 1;
     """,
+    """
+    ALTER TABLE empfaenger ADD COLUMN markise INTEGER NOT NULL DEFAULT 1;
+    CREATE TABLE fahrt(id INTEGER PRIMARY KEY, zeit INTEGER NOT NULL, platz TEXT NOT NULL, ziel INTEGER NOT NULL, wer TEXT NOT NULL, grund TEXT NOT NULL DEFAULT '', stand TEXT NOT NULL, text TEXT NOT NULL DEFAULT '');
+    CREATE INDEX fahrt_zeit ON fahrt(platz, zeit);
+    """,
 ]
 
 

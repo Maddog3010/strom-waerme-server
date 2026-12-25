@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-GEBAUT = {"Wetter", "Energie"}
+GEBAUT = {"Wetter", "Energie", "Markise"}
 ZAHL = {"km/h": ("km/h", 1), "m/s": ("km/h", 3.6), "mph": ("km/h", 1.609344), "kn": ("km/h", 1.852), "ft/s": ("km/h", 1.09728),
         "W": ("W", 1), "kW": ("W", 1000), "MW": ("W", 1e6), "Wh": ("kWh", .001), "kWh": ("kWh", 1), "MWh": ("kWh", 1000),
         "°C": ("°C", 1), "°F": ("°C", None), "K": ("°C", None), "mm": ("mm", 1), "cm": ("mm", 10), "in": ("mm", 25.4), "mm/h": ("mm/h", 1), "in/h": ("mm/h", 25.4), "l/m²": ("mm", 1),
@@ -54,7 +54,8 @@ ARTEN: dict[str, dict] = {
     "solar": {"titel": "Solaranlage", "bild": "sonne", "module": ["Energie", "Solar-Prognose"], "rollen": {
         "leistung": r("Leistung jetzt", "power", r"ac|pv|solar|leistung|power", r"blind|schein|reactive|apparent|batter"), "ertrag": r("Ertrag gesamt", "energy", r"total|gesamt", r"tag|day|heute|jahr|year|monat")}},
     "heizung": {"titel": "Heizung", "bild": "flamme", "module": ["Fenster & Heizung"], "rollen": {"klima": r("Regler", "", bereich="climate")}},
-    "beschattung": {"titel": "Rollladen oder Markise", "bild": "rollo", "module": ["Rollläden", "Wetter"], "rollen": {"behang": r("Antrieb", "", bereich="cover")}},
+    "markise": {"titel": "Markise", "bild": "markise", "module": ["Markise"], "rollen": {"behang": r("Antrieb", "", bereich="cover")}},
+    "beschattung": {"titel": "Rollladen", "bild": "rollo", "module": ["Rollläden", "Markise"], "rollen": {"behang": r("Antrieb", "", bereich="cover")}},
     "tor": {"titel": "Tor", "bild": "tor", "module": ["Sicherheit"], "rollen": {"tor": r("Antrieb", "", bereich="cover")}},
     "fenster": {"titel": "Fensterkontakt", "bild": "fenster", "module": ["Fenster & Heizung", "Wetter"], "rollen": {"offen": r("Offen", "window door opening garage_door", bereich="binary_sensor")}},
     "steckdose": {"titel": "Steckdose mit Messung", "bild": "stecker", "module": ["Gerätestrom"], "rollen": {"leistung": r("Leistung jetzt", "power"), "schalter": r("Schalter", "", bereich="switch"), "energie": r("Verbrauch gesamt", "energy")}},
@@ -71,6 +72,8 @@ ARTEN: dict[str, dict] = {
 NAMEN = {"wallbox": r"wallbox|ladestation|go-?e ?charger|\bkeba\b|easee|openwb|evcc|charge ?point", "speicher": r"speicher|battery storage|hausbatterie|\bbyd\b|powerwall|zendure|hyper ?2000|solarflow|solarbank|akku ?pack|batterie(?!stand)",
          "solar": r"wechselrichter|inverter|photovolta|\bpv\b|solar(?!net)|symo|\bgen24\b", "zaehler": r"zähler|zaehler|smart ?meter|\bmeter\b|tibber|pulse|\b3em\b|\bp1\b", "regenmelder": r"regen|rain|niederschlag"}
 NAMEN = {k: re.compile(v, re.I) for k, v in NAMEN.items()}
+MARKISE = re.compile(r"markise|awning|sonnensegel|pergola", re.I)
+TOR = re.compile(r"garage|hoftor|einfahrt|\btore?\b|\bgate\b|haustür|\btür\b", re.I)
 PERIODE = re.compile(r"\b(tag|heute|day|daily|today|täglich)\b", re.I)
 VERBRAUCH = re.compile(r"verbrauch|consum|usage", re.I)
 
@@ -165,6 +168,8 @@ def erkenne(name: str, ent: list[dict], integration: str = "") -> str:
             return "zaehler"
     if klassen & {("cover", x) for x in ("garage", "gate", "door")}:
         return "tor"
+    if ("cover", "awning") in klassen or ("cover" in bereiche and MARKISE.search(text)):
+        return "markise"
     if "preis" in ordne("strompreis", ent) and not s & {"power", "energy"}:
         return "strompreis"
     for b, a in (("climate", "heizung"), ("cover", "beschattung"), ("vacuum", "sauger"), ("media_player", "musik")):
@@ -203,9 +208,22 @@ def kurz(art: str, zu: dict[str, str], ent: dict[str, dict]) -> str:
             v, ein = wert(ent[zu[n]])
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 return f"gerade {schreib(v, ein)}"
+    if zu.get("behang") in ent and (t := behang(ent[zu["behang"]])):
+        return f"gerade {t}"
     if zu.get("nass") in ent and (v := wert(ent[zu["nass"]])[0]) is not None:
         return "gerade nass" if v else "gerade trocken"
     return ""
+
+
+def ist_tor(e: dict) -> bool:
+    """Tore, Türen, Fenster und Klappen fährt der Server nie, auch nicht, wenn jemand sie auf den Platz einer Markise setzt."""
+    return e["klasse"] in ("garage", "gate", "door", "window", "damper") or bool(TOR.search(f"{e['name']} {e['id']}".replace("_", " ")))
+
+
+def behang(e: dict) -> str:
+    """„40 %“, „offen“ oder „zu“, so wie Home Assistant es zählt. Ob offen draußen heißt, klärt erst die Fahrprobe."""
+    p = (e.get("attr") or {}).get("current_position")
+    return schreib(p, "%") if isinstance(p, (int, float)) and not isinstance(p, bool) else {"open": "offen", "closed": "zu", "opening": "in Fahrt", "closing": "in Fahrt"}.get(str(e.get("zustand")), "")
 
 
 def schreib(v: float, ein: str) -> str:

@@ -8,6 +8,7 @@ import { kwh, euro, kw } from "./energie.js";
 import { geradeAn } from "./verbrauch.js";
 import { gruss, datumLang } from "./kopf.js";
 import { hinweise, hinweisKarte, unklar } from "./hinweise.js";
+import { markisenKarte } from "./markise.js";
 import type { HdName } from "./hd.js";
 import type { Symbol } from "./symbole.js";
 const GRUEN = "#34d399", TUERKIS = "#2dd4bf", ORANGE = "#fb923c", BLAU = "#60a5fa", GELB = "#fbbf24", ROT = "#f87171", GRAU = "#94a3b8";
@@ -86,13 +87,13 @@ function woche(w: any, solar: boolean) {
 
 // ---------------------------------------------------------------- Seite
 class Heute extends Seite {
-  hoert = ["updates", "sicherungen", "tickets", "verbindungen", "werte", "melden"];
+  hoert = ["updates", "sicherungen", "tickets", "verbindungen", "werte", "melden", "markise"];
   private bild: any = null; private geholt = 0;
   async hole() {
-    const [ueb, w, e, u] = await Promise.all([ruf("uebersicht"), ruf("module/wetter"), ruf("module/energie"), ruf("updates")]);
+    const [ueb, w, e, u, m] = await Promise.all([ruf("uebersicht"), ruf("module/wetter"), ruf("module/energie"), ruf("updates"), ruf("module/markise")]);
     // Der Tag und die Woche ändern sich langsam, einmal in der Minute genügt
     if (e.bereit && Date.now() - this.geholt > 55000) { const [t, wo] = await Promise.all([ruf("energie/tag"), ruf("energie/zeitraum/woche")]); this.bild = { t, wo }; this.geholt = Date.now(); }
-    return { ...ueb, w, e, u, b: e.bereit ? this.bild : null };
+    return { ...ueb, w, e, u, m, b: e.bereit ? this.bild : null };
   }
   private held(l: any[], w: any) {
     const f = feiertag(), warn = l.filter((h) => h.stufe >= 12).length, t = w.werte?.temp;
@@ -102,12 +103,12 @@ class Heute extends Seite {
       <p class="hallo">${gruss()}, ${this.wer.name}</p>${w.bereit ? html`<p class="satz">${w.satz}</p><p class="m">${datumLang()}</p>` : html`<p class="satz">${this.admin ? "Fang mit dem Wetter an. Du brauchst nur deinen Ort." : "Ein Admin muss zuerst das Wetter einrichten."}</p>${this.admin ? html`<button class="b h" @click=${weg("wetter")}>Wetter einrichten</button>` : nothing}`}</div></section>`;
   }
   inhalt() {
-    const d = this.d, { u, b } = d, w = d.w.lage, e = d.e, r = u.ergebnis, zeig = r && r.zeit > u.gesehen && this.admin && (r.zurueck || !r.ok), l = hinweise(w, e.bereit ? e.lage : null, this.stand), neu = u.neu && !u.neu.uebersprungen ? u.neu : null;
+    const d = this.d, { u, b } = d, w = d.w.lage, e = d.e, r = u.ergebnis, zeig = r && r.zeit > u.gesehen && this.admin && (r.zurueck || !r.ok), l = hinweise(w, e.bereit ? e.lage : null, this.stand, d.m.bereit ? d.m.lage : null), neu = u.neu && !u.neu.uebersprungen ? u.neu : null;
     return html`<div class="stapel">${this.held(l, w)}<div class="heute"><div class="stapel">${kennzahlen(e, b?.t, this.admin)}
         ${b ? tagesbild(b.t, e.lage, w.stunden ?? []) : nothing}${w.bereit ? siebenTage(w.tage) : nothing}</div>
       <div class="stapel seite">${zeig ? html`<section class="k"><div class="r">${glas("zurueck", ORANGE, 46)}<div class="w1"><b>${r.zurueck && !r.ok ? `Zurück auf ${r.zurueck}` : r.ok ? `Wieder auf ${r.version}` : "Update nicht möglich"}</b><span class="mm">${r.grund ?? "Der Stand von vor dem Update ist wieder da."}</span></div></div>
           <div class="r um" style="margin-top:12px"><button class="b h" @click=${() => this.tue(() => ruf("updates/gesehen", {}).then(() => this.lade()))}>Verstanden</button>${r.ok ? nothing : html`<button class="b" @click=${weg("check/server.update")}>Fehler-Check</button>`}</div></section>` : nothing}
-        ${w.bereit || l.length ? hinweisKarte(l, w) : nothing}
+        ${w.bereit || l.length ? hinweisKarte(l, w) : nothing}${markisenKarte(d.m)}
         ${w.bereit && d.schritte.length ? html`<section class="k"><h2>Erste Schritte</h2>${d.schritte.map((x: any) => x.fertig ? html`<div class="z">${glas("ok", GRUEN, 36)}<b class="w1 m">${x.titel}</b></div>` : html`<a class="z" href="/${x.ziel}" @click=${weg(x.ziel)}>${glas("kreis", BLAU, 36)}<div class="w1"><b>${x.titel}</b><span class="mm">${x.text}</span></div></a>`)}
           <button class="b" style="margin-top:8px" @click=${() => this.tue(() => ruf("schritte/weg", {}).then(() => this.lade()))}>Ausblenden</button></section>` : nothing}
         ${b ? woche(b.wo, e.lage.hat_solar || b.wo.summe.erz > .05) : nothing}${e.bereit ? geradeAn(e.lage) : nothing}

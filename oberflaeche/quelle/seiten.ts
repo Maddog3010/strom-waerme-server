@@ -138,7 +138,7 @@ class Sicherungen extends Seite {
 }
 
 // ---------------------------------------------------------------- Protokoll
-const PART: Record<string, [Symbol, string]> = { anmeldung: ["person", LILA], einstellung: ["zahn", TUERKIS], update: ["runter", TUERKIS], sicherung: ["schloss", GRUEN], benutzer: ["person", LILA], ticket: ["brief", BLAU], start: ["hoch", "#94a3b8"], verbindung: ["link", GELB], geraet: ["stecker", ORANGE], wetter: ["wind", BLAU] };
+const PART: Record<string, [Symbol, string]> = { anmeldung: ["person", LILA], einstellung: ["zahn", TUERKIS], update: ["runter", TUERKIS], sicherung: ["schloss", GRUEN], benutzer: ["person", LILA], ticket: ["brief", BLAU], start: ["hoch", "#94a3b8"], verbindung: ["link", GELB], geraet: ["stecker", ORANGE], wetter: ["wind", BLAU], markise: ["markise" as Symbol, ORANGE] };
 class Protokoll extends Seite {
   hoert = ["einstellungen", "updates", "sicherungen"];
   async hole() { return ruf("protokoll"); }

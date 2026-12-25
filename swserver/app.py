@@ -25,6 +25,8 @@ from .kern.updates import Updates
 from .module import gefahren as gf
 from .module import wetter
 from .module.energie import SCHRITT, Energie
+from .module.markise import PLAETZE as markise_plaetze
+from .module.markise import Markise
 from .module.melden import Meldestelle
 from .module.plaetze import MODULE, Module
 from .module.stromwaechter import Stromwaechter
@@ -76,6 +78,7 @@ class Kern:
         self.verbraucher = Verbraucher(self)
         self.uebernahme = Uebernahme(self)
         self.stromwaechter = Stromwaechter(self)
+        self.markise = Markise(self)
         self._werte_uhr: asyncio.TimerHandle | None = None
 
     def melde(self, was: str) -> None:
@@ -105,6 +108,7 @@ class Kern:
         return p.name
 
 
+laeuft: set[asyncio.Task] = set()
 K = web.AppKey("kern", Kern)
 r = web.RouteTableDef()
 
@@ -551,7 +555,54 @@ async def modul(req):
     k, m = req.app[K], modul_von(req)
     if m == "energie":
         return gut(**k.module.zeige(m), lage=k.energie.lage())
+    if m == "markise":
+        return gut(**k.module.zeige(m), lage=k.markise.lage())
     return gut(**k.module.zeige(m), lage={**wetter.lage(k), "melden": k.meldestelle.kurz()})
+
+
+def antrieb_von(req) -> str:
+    if req.match_info["p"] not in markise_plaetze:
+        raise web.HTTPNotFound
+    return req.match_info["p"]
+
+
+@r.put("/api/markise/{p}")
+@admin
+async def markise_setzen(req):
+    k = req.app[K]
+    k.markise.setze(antrieb_von(req), await daten(req), req["wer"]["name"])
+    return gut()
+
+
+@r.post("/api/markise/{p}/probe")
+@admin
+async def markise_probe(req):
+    k, d, p = req.app[K], await daten(req), antrieb_von(req)
+    if "sah" in d:
+        return gut(**k.markise.probe_antwort(p, text(d, "sah"), req["wer"]["name"]))
+    return gut(**await k.markise.probe(p, text(d, "was"), req["wer"]["name"]))
+
+
+@r.post("/api/markise/{p}/fahren")
+@darf()
+async def markise_fahren(req):
+    """Am Wandtablet geht nur, was nichts kaputt machen kann: einfahren und anhalten."""
+    k, d, p, wer = req.app[K], await daten(req), antrieb_von(req), req["wer"]
+    ziel = d.get("ziel")
+    if ziel == "halt":
+        await k.markise.halt(p, wer["name"])
+        return gut()
+    if not isinstance(ziel, int) or isinstance(ziel, bool):
+        raise web.HTTPBadRequest
+    if ziel and wer["rolle"] == "tablet":
+        return fehler(403, "Ausfahren geht am Wandtablet nicht. Nimm dafür das Handy.")
+    t = asyncio.create_task(k.markise.fahre(p, ziel, wer["name"], trotz=d.get("trotz") is True))
+    laeuft.add(t)
+    t.add_done_callback(lambda x: (laeuft.discard(x), x.cancelled() or x.exception()))
+    await asyncio.wait({t}, timeout=5)                                # manche Antriebe antworten erst, wenn sie angekommen sind
+    if t.done():
+        t.result()
+    return gut()
 
 
 @r.get("/api/energie/tag")
@@ -944,6 +995,20 @@ async def wache(k: Kern) -> None:
                     k.dienste_fehler.append(name)
 
 
+async def fahrwerk(k: Kern) -> None:
+    """Prüft jede Fahrt und schützt die Markise. Ein Fehler steht im Fehler-Check und hält ihn nicht an."""
+    while True:
+        await asyncio.sleep(5)
+        try:
+            k.markise.schritt()
+            if "Markise" in k.dienste_fehler:
+                k.dienste_fehler.remove("Markise")
+        except Exception:
+            if "Markise" not in k.dienste_fehler:
+                LOG.exception("Markise: Prüfung fehlgeschlagen")
+                k.dienste_fehler.append("Markise")
+
+
 async def _nacht(k: Kern, jetzt: dt.datetime) -> None:
     heute = jetzt.date().isoformat()
     if jetzt.strftime("%H:%M") >= k.e["sicherung_zeit"] and k.sp.wert("sicherung.tag") != heute and k.benutzer.eingerichtet:
@@ -968,7 +1033,7 @@ def baue(kern: Kern, mit_takt: bool = True) -> web.Application:
     async def leben(_):
         kern.http = aiohttp.ClientSession(headers={"User-Agent": f"strom-waerme-server/{kern.version}"})
         kern.verb.los()
-        dauer = [asyncio.create_task(x(kern)) for x in (takt, wache, zaehlwerk)] if mit_takt else []
+        dauer = [asyncio.create_task(x(kern)) for x in (takt, wache, zaehlwerk, fahrwerk)] if mit_takt else []
         yield
         for ws in list(kern.hoerer):
             await ws.close(code=1001)

@@ -9,11 +9,11 @@ import type { Symbol } from "./symbole.js";
 const GRUEN = "#34d399", BLAU = "#60a5fa", ROT = "#f87171", GRAU = "#94a3b8", LILA = "#c084fc", TUERKIS = "#2dd4bf", GELB = "#fbbf24";
 const z = (v: number, n = 0) => v.toLocaleString("de", { maximumFractionDigits: n, minimumFractionDigits: n }).replace("-", "−");
 const EBILD: Record<string, [Symbol, string]> = { sturm: ["wind", BLAU], regen: ["regen", BLAU], frost: ["schnee", "#7dd3fc"], hitze: ["sonne", GELB] };
-const MBILD: Record<string, Symbol> = { gefahr: "wind", wieder: "uhr", nina: "achtung", regen: "regen", ende: "ok", erinnerung: "uhr", ausfall: "wolke", strom: "energyMix" as Symbol };
+const MBILD: Record<string, Symbol> = { gefahr: "wind", wieder: "uhr", nina: "achtung", regen: "regen", ende: "ok", erinnerung: "uhr", ausfall: "wolke", strom: "energyMix" as Symbol, markise: "markise" as Symbol };
 const stufen = (nie = false): [string, string][] => [...(nie ? [["0", "nie"] as [string, string]] : []), ...[1, 2, 3, 4].map((n) => [String(n), `ab Stufe ${n}`] as [string, string])];
 const zeiten = Array.from({ length: 48 }, (_, i) => { const t = `${String(i >> 1).padStart(2, "0")}:${i % 2 ? "30" : "00"}`; return [t, `${t} Uhr`] as [string, string]; });
 const mitZeit = (v: string) => zeiten.some(([a]) => a === v) ? zeiten : [...zeiten, [v, `${v} Uhr`] as [string, string]].sort();
-const VORSCHLAG: [string, string, number][] = [["Markise einfahren", "sturm", 40], ["Gartenmöbel reinholen", "sturm", 60], ["Dachfenster schließen", "regen", 0], ["Wäsche reinholen", "regen", 0], ["Pflanzen abdecken", "frost", 0], ["Rollläden schließen", "hitze", 28]];
+const VORSCHLAG: [string, string, number][] = [["Markise einfahren", "sturm", 30], ["Gartenmöbel reinholen", "sturm", 60], ["Dachfenster schließen", "regen", 0], ["Wäsche reinholen", "regen", 0], ["Pflanzen abdecken", "frost", 0], ["Rollläden schließen", "hitze", 28]];
 
 export const verstanden = (nr: number) => ruf("melden/verstanden", { nr });
 
@@ -54,12 +54,12 @@ class Melden extends Seite {
   }
   private handy(x: any, fest: boolean) {
     const s = (d: object) => this.mach("empfaenger/" + x.id, d, "PUT");
-    const mit = [x.nina && "NINA", x.regen && "Regen", x.erinnern && "Erinnerungen", x.strom && "Strom", x.ende && "Entwarnung"].filter(Boolean).join(", ");
+    const mit = [x.nina && "NINA", x.regen && "Regen", x.erinnern && "Erinnerungen", x.strom && "Strom", x.markise && "Markise", x.ende && "Entwarnung"].filter(Boolean).join(", ");
     return html`<details class="z meldung"><summary>${glas("handy", x.an ? TUERKIS : GRAU, 40)}<div class="w1"><b>${x.name}</b><span class="mm">${x.an ? `ab Stufe ${x.ab}${mit ? ", dazu " + mit : ""}` : "ausgeschaltet"}</span></div>${linie("zahn")}</summary>
       <div style="padding:8px 0 4px">${schalter("Bekommt Meldungen", "", !!x.an, (v) => s({ an: +v }), fest, true)}
       ${x.an ? html`${auswahl("Wetterwarnungen", String(x.ab), stufen(), (v) => s({ ab: +v }), fest)}
         ${schalter("Bevölkerungsschutz", "NINA: Gefahrstoffe, Trinkwasser, Stromausfall", !!x.nina, (v) => s({ nina: +v }), fest)}${schalter("Erinnerungen", "Markise, Wäsche und was du anlegst", !!x.erinnern, (v) => s({ erinnern: +v }), fest)}
-        ${schalter("Strom", "Anlage, Verbrauch, Strom übrig", !!x.strom, (v) => s({ strom: +v }), fest)}${schalter("Wenn es anfängt zu regnen", "", !!x.regen, (v) => s({ regen: +v }), fest)}${schalter("Entwarnung", "wenn eine Warnung vorbei ist", !!x.ende, (v) => s({ ende: +v }), fest)}
+        ${schalter("Strom", "Anlage, Verbrauch, Strom übrig", !!x.strom, (v) => s({ strom: +v }), fest)}${schalter("Markise", "wenn der Server sie bei Gefahr einfährt oder sie draußen bleibt", !!x.markise, (v) => s({ markise: +v }), fest)}${schalter("Wenn es anfängt zu regnen", "", !!x.regen, (v) => s({ regen: +v }), fest)}${schalter("Entwarnung", "wenn eine Warnung vorbei ist", !!x.ende, (v) => s({ ende: +v }), fest)}
         ${schalter("Laut trotz „Nicht stören“", "nur iPhone, ab Stufe 3", !!x.kritisch, (v) => s({ kritisch: +v }), fest)}` : nothing}
       ${this.admin ? html`<div class="r um" style="margin-top:10px"><button class="b" ?disabled=${this.tut} @click=${() => this.mach(`empfaenger/${x.id}/test`, {}, undefined, "An Home Assistant übergeben. Schau aufs Handy.")}>Test senden</button><button class="b rot" ?disabled=${this.tut} @click=${async () => { if (await frage(`${x.name} entfernen?`, "Dieses Handy bekommt dann nichts mehr.", "Entfernen", { rot: true })) this.mach("empfaenger/" + x.id, undefined, "DELETE", "Entfernt"); }}>Entfernen</button></div>` : nothing}</div></details>`;
   }

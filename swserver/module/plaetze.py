@@ -21,6 +21,14 @@ MODULE = {
         "reserve": {"titel": "Reserve für den Zähler", "frage": "Gibt es einen zweiten Zähler?", "dienste": [], "arten": ["zaehler"]},
         "preis": {"titel": "Strompreis", "frage": "Was kostet dein Strom?", "dienste": ["tibber"], "arten": ["strompreis", "zaehler"], "rolle": "preis"},
     }},
+    "markise": {"titel": "Markise", "plaetze": {
+        "antrieb": {"titel": "Antrieb", "frage": "Welche Markise soll der Server schützen?", "pflicht": True, "dienste": [], "arten": ["markise", "beschattung"]},
+        "vorhersage": {"titel": "Vorhersage", "frage": "Woher kommt das Wetter?", "pflicht": True, "dienste": ["dwd"], "arten": [], "erbt": "vorhersage"},
+        "wind": {"titel": "Windmesser", "frage": "Hast du einen eigenen Windmesser?", "dienste": [], "arten": ["wetterstation"], "erbt": "station"},
+        "regen": {"titel": "Regenmelder", "frage": "Hast du einen Regenmelder?", "dienste": [], "arten": ["regenmelder", "wetterstation"], "erbt": "regen"},
+        "antrieb2": {"titel": "Zweite Markise", "frage": "Hast du noch eine Markise?", "dienste": [], "arten": ["markise", "beschattung"], "mehr": True},
+        "antrieb3": {"titel": "Dritte Markise", "frage": "Hast du noch eine Markise?", "dienste": [], "arten": ["markise", "beschattung"], "mehr": True},
+    }},
 }
 
 
@@ -61,6 +69,8 @@ class Module:
             if not y["arten"]:
                 raise Stoerung("Auf diesen Platz gehört ein Dienst.")
             self.k.verb.geraet(geraet)
+            if m == "markise" and any(x["geraet"] == geraet and q != p and q.startswith("antrieb") for q, x in self.belegt(m).items()) and p.startswith("antrieb"):
+                raise Stoerung("Diese Markise sitzt schon auf einem anderen Platz.")
             self.k.verb.passe_an(geraet, y["arten"], y.get("rolle", ""))
             self.sp.tu("INSERT OR REPLACE INTO platz(modul, platz, verbindung, geraet) VALUES(?,?,NULL,?)", m, p, geraet)
         else:
@@ -69,9 +79,11 @@ class Module:
         self.k.melde("verbindungen")
 
     def zeige(self, m: str) -> dict:
-        b, r = self.belegt(m), []
+        b, r, wetter = self.belegt(m), [], self.belegt("wetter")
         for p, y in MODULE[m]["plaetze"].items():
-            x, inhalt = b.get(p), None
+            x, inhalt, geerbt = b.get(p), None, False
+            if not x and y.get("erbt") and (x := wetter.get(y["erbt"])):
+                geerbt = True
             if x and x["dienst"]:
                 d = self.k.verb.laufend.get(x["dienst"])
                 inhalt = {"art": "dienst", "dienst": x["dienst"], "name": d.name if d else x["dienst"], "stand": d.stand() if d else {"art": "verbindet", "text": "", "zeit": 0}}
@@ -79,10 +91,12 @@ class Module:
                 inhalt = {"art": "geraet", **{a: v for a, v in self.k.verb.zeige(self.k.verb.geraet(x["geraet"])).items() if a in ("id", "name", "haupt", "stand", "bild", "ohne")}}
             elif p == "preis" and (c := self.k.energie.preise.tarif()["fest"]) is not None:
                 inhalt = {"art": "fest", "name": "Fester Preis", "haupt": arten.schreib(c, "ct"), "stand": "ok"}
+            if inhalt and p == "wind" and (v := next((w for n in ("boeen", "wind") if (w := self.k.verb.werte(self.k.verb.geraet(x["geraet"])).get(n)) and isinstance(w["wert"], (int, float))), None)):
+                inhalt["haupt"] = arten.schreib(v["wert"], v["einheit"])
             if inhalt and p == "preis" and inhalt["art"] == "geraet":
                 c = self.k.energie.preise.aus_geraet()
                 inhalt |= {"haupt": arten.schreib(c, "ct") if c is not None else "", "bild": "euro", "stand": inhalt["stand"] if c is not None or inhalt["stand"] != "ok" else "still"}
-            r.append({"id": p, "titel": y["titel"], "frage": y["frage"], "pflicht": bool(y.get("pflicht")), "dienste": y["dienste"], "geraete": bool(y["arten"]), "inhalt": inhalt})
+            r.append({"id": p, "titel": y["titel"], "frage": y["frage"], "pflicht": bool(y.get("pflicht")), "dienste": y["dienste"], "geraete": bool(y["arten"]), "mehr": bool(y.get("mehr")), "geerbt": geerbt and bool(inhalt), "inhalt": inhalt})
         return {"plaetze": r, "bereit": all(x["inhalt"] for x in r if x["pflicht"]), "gefuehrt": bool(self.sp.wert(f"modul.{m}.gefuehrt"))}
 
     def vorschlaege(self, m: str, p: str) -> list[dict]:
@@ -99,10 +113,12 @@ class Module:
         da = {x["fremd"] for x in r}
         if ha and ha.geladen and y["arten"]:
             for gr in ha.liste():
-                if gr["id"] == "ohne":
-                    continue
+                if gr["id"] == "ohne" and "markise" not in y["arten"]:
+                    continue                               # einzelne Sensoren verwirren hier nur, ein Antrieb ohne Gerät ist dagegen üblich
                 r += [{"id": 0, "fremd": g["fremd"], "name": g["name"], "text": gr["name"], "bild": g["bild"], "kurz": g["kurz"].removeprefix("gerade "), "rang": y["arten"].index(g["art"])}
-                      for g in gr["geraete"] if g["art"] in y["arten"] and g["fremd"] not in da and g["kurz"]]
+                      for g in gr["geraete"] if g["art"] in y["arten"] and g["fremd"] not in da and (g["kurz"] or "markise" in y["arten"])]
+        if any(x["rang"] == 0 for x in r) and "markise" in y["arten"]:      # gibt es echte Markisen, bleiben Rollläden unter „Anderes Gerät“
+            r = [x for x in r if x["rang"] == 0]
         return sorted(r, key=lambda x: (x["rang"], not x["id"], x["name"].lower()))
 
     def _mit_rolle(self, y: dict) -> list[dict]:

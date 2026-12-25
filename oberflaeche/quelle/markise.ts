@@ -1,0 +1,157 @@
+// Modul Markise: wo sie steht, wie lange sie draußen bleibt, fahren, Fahrprobe und Grenzen.
+import { svg } from "lit";
+import { Seite, html, nothing, glas, linie, weg, geh, ruf, sag, schalter, frage, type TemplateResult } from "./basis.js";
+import { wann } from "./kern.js";
+import { platzKarte } from "./wetter.js";
+import { uhr, zahl } from "./diagramm.js";
+import type { HdName } from "./hd.js";
+import type { Symbol } from "./symbole.js";
+const GRUEN = "#34d399", ORANGE = "#fb923c", BLAU = "#60a5fa", ROT = "#f87171", GRAU = "#94a3b8";
+const ABILD: Record<string, Symbol> = { boe: "wind", wind: "wind", gewitter: "gewitter", regen: "regen", abend: "mond", blind: "uhr" };
+const draussen = (m: any) => m.stand.drin === false;
+
+/** Die Terrasse von der Seite. Das Tuch ist so weit draußen wie in Wirklichkeit. */
+export function szene(p: number | null) {
+  const v = Math.max(.06, (p ?? 0) / 100), x0 = 470, y0 = 58, L = 300 * v, x1 = x0 - L, y1 = y0 + L * .27;
+  return html`<div class="szene" aria-hidden="true"><svg viewBox="0 0 620 230" preserveAspectRatio="xMaxYMid slice"><defs><linearGradient id="mhi" x2="0" y2="1"><stop class="sz1"/><stop offset="1" class="sz2"/></linearGradient><linearGradient id="mwa" x2="1"><stop class="sz3"/><stop offset="1" class="sz4"/></linearGradient><linearGradient id="mst" x1="1" x2="0"><stop stop-color="#e2570d"/><stop offset="1" stop-color="#ffb45c"/></linearGradient><linearGradient id="mbo" x2="0" y2="1"><stop class="sz5"/><stop offset="1" class="sz6"/></linearGradient><radialGradient id="mso"><stop stop-color="#fff6cf"/><stop offset=".3" stop-color="#ffd75e"/><stop offset="1" stop-color="#ffd75e" stop-opacity="0"/></radialGradient></defs>
+    <rect width="620" height="230" fill="url(#mhi)"/><g class="nurtag"><circle cx="250" cy="28" r="66" fill="url(#mso)"/><circle cx="250" cy="28" r="20" fill="#ffe486"/></g><g class="nurnacht"><circle cx="250" cy="34" r="15" fill="#f4efd9"/>${[[190, 24], [310, 52], [352, 20], [150, 60], [282, 84], [390, 40]].map(([x, y]) => svg`<circle cx=${x} cy=${y} r="1.6" fill="#fff" fill-opacity=".8"/>`)}</g>
+    <ellipse cx="80" cy="190" rx="150" ry="55" class="sz7"/><ellipse cx="240" cy="196" rx="110" ry="42" class="sz8"/><rect y="186" width="620" height="44" fill="url(#mbo)"/><path d="M0 186h620" stroke="#8a6a44" stroke-width="2"/>
+    <path class="nurtag" d="M${x1 - 26} 230 L${x1 + 26} 186 H480 V230Z" fill="#3a2a1a" fill-opacity=".42"/><rect x="478" width="142" height="186" fill="url(#mwa)"/><rect x="516" y="66" width="70" height="120" rx="4" class="sz9" stroke="#fff" stroke-width="6"/><path d="M551 66v120" stroke="#fff" stroke-width="5"/>
+    <g stroke-linecap="round" fill="none"><path d="M300 150h70M306 150l-8 36M364 150l8 36" stroke="#6b4a2b" stroke-width="6"/><path d="M398 140v28h26M424 168v18M400 168v18" stroke="#0f766e" stroke-width="7"/></g>
+    ${v > .1 ? svg`<path d="M${x0 + 2} ${y0 + 22} L${(x0 + x1) / 2 + 16 * v} ${(y0 + y1) / 2 + 34} L${x1 + 14} ${y1 + 10}" stroke="#e8eef2" stroke-width="5" fill="none" stroke-linejoin="round"/>` : nothing}
+    <path d="M${x0} ${y0} L${x1} ${y1} L${x1} ${y1 + 17} L${x1 + 4} ${y1 + 17} L${x1 + 8} ${y1 + 4} L${x0} ${y0 + 12}Z" fill="url(#mst)" stroke="#fff" stroke-opacity=".55" stroke-width="1.5" stroke-linejoin="round"/><rect x="462" y="44" width="24" height="26" rx="8" fill="#f2f5f7" stroke="#b8c4cc"/></svg></div>`;
+}
+const wieWeit = (m: any) => m.stand.pos ?? (m.stand.drin ? 0 : draussen(m) ? 100 : null);
+const wo = (m: any) => { const s = m.stand; return !s.da ? "keine Verbindung" : s.faehrt ? "fährt gerade" : s.pos != null && s.pos > 2 && s.pos < 98 ? `${s.pos} % ausgefahren` : s.drin ? "eingefahren" : draussen(m) ? "ausgefahren" : "Stellung unbekannt"; };
+
+/** Fahren mit Rückfrage, wenn etwas dagegen spricht. Die Entscheidung trifft der Server, hier wird nur gefragt. */
+async function fahr(s: Seite, m: any, ziel: number | "halt") {
+  let trotz = false;
+  if (ziel !== "halt" && ziel > (wieWeit(m) ?? 100) || ziel === 100) {
+    const g = m.gruende.find((x: any) => x.art !== "boe")?.text ?? m.frost;
+    if (g) { if (!(await frage("Trotzdem ausfahren?", `${g}.`, "Ausfahren"))) return false; trotz = true; }
+  }
+  return s.tue(async () => { await ruf(`markise/${m.platz}/fahren`, { ziel, trotz }); await s.lade(); });
+}
+export function knoepfe(s: Seite, m: any, tablet: boolean) {
+  const x = m.stand, zu = m.gruende.some((g: any) => g.hart && (g.art === "boe" || m.stufe === "schuetzen")), aus = s.tut || !x.da;
+  return html`<div class="fahr">${tablet ? nothing : html`<button class="b ${x.drin ? "h" : ""}" ?disabled=${aus || zu || x.pos === 100} @click=${() => fahr(s, m, 100)}>${linie("raus")}Ausfahren</button>`}
+    ${x.halt ? html`<button class="b" ?disabled=${aus} @click=${() => fahr(s, m, "halt")}>${linie("stop")}Stopp</button>` : nothing}
+    <button class="b ${x.drin ? "" : "h"}" ?disabled=${aus || (x.drin && x.sicher)} @click=${() => fahr(s, m, 0)}>${linie("rein")}Einfahren</button></div>`;
+}
+
+interface Probe { p: string; was: string; schritt: "start" | "frage" | "nichts"; angehalten?: boolean }
+class Markise extends Seite {
+  static properties = { ...Seite.properties, zieht: { state: true }, probe: { state: true }, welche: { state: true } };
+  declare zieht: number | null; declare probe: Probe | null; declare welche: string;
+  private uhr = 0;
+  hoert = ["markise", "verbindungen", "werte", "melden", "einstellungen"];
+  constructor() { super(); this.zieht = null; this.probe = null; this.welche = ""; }
+  connectedCallback() { super.connectedCallback(); this.uhr = window.setInterval(() => this.lade(), 60000); }
+  disconnectedCallback() { super.disconnectedCallback(); clearInterval(this.uhr); }
+  async hole() { return ruf("module/markise"); }
+  private setze = (p: string, d: object, t = "Gespeichert") => this.tue(async () => { await ruf("markise/" + p, d, "PUT"); await this.lade(); }, t);
+  inhalt(): TemplateResult {
+    const [was, p] = this.teil.split("/"), d = this.d, m = d.lage.liste.find((x: any) => x.platz === p), tablet = this.wer.rolle === "tablet";
+    if (was === "platz") return html`<sw-platz modul="markise" .platz=${d.plaetze.find((x: any) => x.id === p)} .fertig=${() => geh("markise/plaetze")}></sw-platz>`;
+    if (was === "alle") return html`<sw-auswahl modul="markise" .fuer=${p}></sw-auswahl>`;
+    if (was === "plaetze") return this.plaetze();
+    if (was === "probe" && m) return this.fahrprobe(m);
+    if (was === "grenzen" && m) return this.grenzen(m);
+    if (!this.admin && !d.bereit) return html`<section class="k schmal"><h3>Noch nicht eingerichtet</h3><p class="m">Ein Admin muss zuerst die Markise auswählen.</p></section>`;
+    if (!d.bereit || (!d.gefuehrt && this.admin)) return html`<sw-fuehrung modul="markise" .plaetze=${d.plaetze.filter((x: any) => !x.mehr && !x.geerbt)} .fertig=${() => this.lade()}></sw-fuehrung>`;
+    const l = d.lage.liste, j = l.find((x: any) => x.platz === this.welche) ?? l[0];
+    return html`<div class="stapel">${l.length > 1 ? html`<div class="k reiter" role="group" aria-label="Markise wählen">${l.map((x: any) => html`<button aria-pressed=${x === j} @click=${() => { this.welche = x.platz; this.zieht = null; }}>${x.name}</button>`)}</div>` : nothing}
+      ${this.held(j, tablet)}${j.probe ? html`<div class="heute"><div class="stapel">${this.kacheln(j)}${this.tag(j)}</div>
+      <div class="stapel seite">${this.dagegen(j)}${this.stufe(j)}${this.verlauf(j)}${this.admin ? html`<div class="r dreier"><button class="b w1" @click=${weg("markise/grenzen/" + j.platz)}>${linie("wind")}Grenzen</button><button class="b w1" @click=${weg("markise/plaetze")}>${linie("zahn")}Quellen</button><button class="b w1" @click=${weg("melden")}>${linie("ton")}Meldungen</button></div>` : nothing}
+        <p class="mm mitte">Der Server ersetzt keinen Windwächter am Motor. Fällt WLAN, Strom oder Home Assistant aus, fährt er nichts.</p></div></div>` : nothing}</div>`;
+  }
+  private held(m: any, tablet: boolean) {
+    const s = m.stand, z = this.zieht ?? s.pos ?? 0;
+    const lage: [string, string] = !m.probe ? ["Noch nicht fertig", "var(--bl)"] : m.not ? ["Bitte nachsehen", "var(--s3)"] : m.stufe === "schuetzen" ? ["Schützt", "var(--gut)"] : ["Nur Knöpfe", "var(--bl)"];
+    return html`<section class="k held marke">${szene(m.probe ? this.zieht ?? wieWeit(m) : 0)}<div class="heldtext"><div class="r um"><span class="c lage" style="--cc:${lage[1]}"><i></i>${lage[0]}</span>${m.probe ? html`<span class="c">${wo(m)}</span>` : nothing}</div>
+      <p class="hallo" role="status">${m.titel}</p><p class="satz">${m.satz}</p>
+      ${!m.probe ? this.admin ? html`<button class="b h" @click=${weg("markise/probe/" + m.platz)}>Fahrprobe starten</button>` : html`<p class="m">Die macht ein Admin.</p>` : html`${knoepfe(this, m, tablet)}
+        ${s.stellung && s.da && !tablet ? html`<label class="stellung"><span class="nurlese">Stellung in Prozent</span><input type="range" min="0" max="100" step="5" .value=${String(z)} ?disabled=${this.tut} aria-valuetext="${z} Prozent ausgefahren" @input=${(e: any) => { this.zieht = +e.target.value; }} @change=${async (e: any) => { await fahr(this, m, +e.target.value); this.zieht = null; e.target.value = String(this.d.lage.liste.find((x: any) => x.platz === m.platz)?.stand.pos ?? 0); }}><b>${z} %</b></label>` : nothing}`}</div></section>`;
+  }
+  private kacheln(m: any) {
+    const l = this.d.lage, w = l.wind, n = m.naechste, k = (b: Symbol | HdName, t: string, v: string, e: string, f: string, u: string) => html`<div class="k kz" style="--zf:var(--w-${f})"><span class="r">${glas(b, "", 32)}<span>${t}</span></span><b class=${v.length > 6 ? "lang-wort" : ""}>${v}${e ? html`<small>${e}</small>` : nothing}</b><span class="mm">${u}</span></div>`;
+    const p = wieWeit(m);
+    return html`<div class="kzreihe vierer" role="group" aria-label="Jetzt">${k("wind", "Böen jetzt", w ? zahl(w.wert) : "–", w ? "km/h" : "", !w || w.wert >= m.grenze ? "warnung" : "info", w ? `Grenze ${m.grenze}, ${w.von}` : "kein Messwert")}
+      ${k("regen", "Regen", l.regen.text, "", l.regen.text === "trocken" ? "gut" : "info", l.regen.von ? `laut ${l.regen.von}` : "kein Messwert")}
+      ${k(n ? ABILD[n.art] : "ok", "Als Nächstes", n ? uhr(n.art === "abend" ? n.ab : n.los) : "nichts", "", "neutral", n ? { wind: n.was, abend: "Sonnenuntergang", regen: "Regen kommt", gewitter: "Gewitter kommt" }[n.art as string] ?? n.was : "in 24 Stunden")}
+      ${k("markise", "Markise", p == null ? "–" : p <= 2 ? "drin" : p >= 98 ? "aus" : String(p), p != null && p > 2 && p < 98 ? "%" : "", p ? "warnung" : "neutral", !m.stand.da ? "keine Verbindung" : m.stand.sicher ? "vom Antrieb gemeldet" : "nach dem letzten Befehl")}</div>`;
+  }
+  private tag(m: any) {
+    const l = this.d.lage, B = 960, H = 56, sp = l.bis - l.von, x = (s: number) => Math.max(0, Math.min(B, (s - l.von) / sp * B)), jetzt = Date.now() / 1000, st = l.stunden as any[];
+    const spur = (b: Symbol | HdName, t: string, u: string, inhalt: unknown) => html`<div class="spurname">${glas(b, "", 34)}<div><b>${t}</b><span class="mm">${u}</span></div></div><div class="spurbild" role="img" aria-label="${t}: ${u}"><svg viewBox="0 0 ${B} ${H}" preserveAspectRatio="none">${inhalt}<line class="nurlinie" x1=${x(jetzt)} x2=${x(jetzt)} y1="0" y2=${H} vector-effect="non-scaling-stroke"/></svg></div>`;
+    const balken = (s: any, h: number, f: string, o: number) => { const a = x(s.zeit - 3600) + 1.5, b = x(s.zeit) - 1.5; return b > a ? svg`<rect x=${a} width=${b - a} y=${H - h} height=${h} rx="4" fill=${f} fill-opacity=${o}/>` : nothing; };
+    const hoch = Math.max(m.grenze * 1.35, ...st.map((s) => s.boeen)), spitze = Math.max(0, ...st.map((s) => s.boeen)), y = (v: number) => v / hoch * (H - 2), regen = st.reduce((a, s) => a + s.regen, 0), rm = Math.max(3, ...st.map((s) => s.regen)), n = m.naechste;
+    const ein = draussen(m) ? Math.min(l.bis, n ? n.los : l.bis) : 0, plan = ein > jetzt && m.stufe === "schuetzen";
+    const block = (a: number, b: number, offen = false) => svg`<rect x=${x(a)} width=${Math.max(5, x(b) - x(a))} y="12" height="32" rx="9" fill=${ORANGE} fill-opacity=${offen ? .32 : 1} stroke=${offen ? ORANGE : "none"} stroke-width="2" stroke-dasharray="7 5" vector-effect="non-scaling-stroke"/>`;
+    const p = (jetzt - l.von) / sp * 100, summe = m.draussen.reduce((a: number, [v, b]: number[]) => a + b - v, 0), min = Math.round(summe / 60);
+    return html`<section class="k"><h2>Dein Tag</h2><div class="tagesbild">
+      ${spur("wind", "Böen", st.length ? `noch bis ${zahl(spitze)} km/h` : "keine Vorhersage", svg`${st.map((s) => balken(s, y(s.boeen), s.boeen >= m.grenze ? ROT : BLAU, .92))}<line x1="0" x2=${B} y1=${H - y(m.grenze)} y2=${H - y(m.grenze)} stroke=${ORANGE} stroke-width="2" stroke-dasharray="9 7" vector-effect="non-scaling-stroke"/>`)}
+      ${spur("regen", "Regen", !st.length ? "keine Vorhersage" : regen >= .1 ? `noch ${zahl(regen, regen < 9.95 ? 1 : 0)} mm` : "bleibt trocken", st.map((s) => s.regen >= .05 ? balken(s, Math.max(3, s.regen / rm * (H - 8)), BLAU, .8) : nothing))}
+      ${spur("markise", "Markise", plan && n && n.los < l.bis ? `fährt um ${uhr(n.los)} ein` : min ? `heute ${min >= 60 ? `${zahl(min / 60, 1)} Std.` : `${min} Min.`} draußen` : "heute noch drin", svg`${m.draussen.map(([a, b]: number[]) => block(a, b))}${plan ? block(jetzt, ein, true) : nothing}`)}
+      <div class="skalazeile" aria-hidden="true"><div>${[0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => html`<span class=${h % 6 ? "nurbreit" : ""} style="left:${h / 24 * 100}%">${String(h).padStart(2, "0")}</span>`)}</div></div><div class="nun" aria-hidden="true"><div><i style="left:${Math.max(0, Math.min(100, p))}%"><span>${uhr(jetzt)}</span></i></div></div></div>
+      <div class="legende"><span><i class="strich" style="border-color:${ORANGE}"></i>deine Grenze, ${m.grenze} km/h</span><span><i style="background:${ROT}"></i>zu windig</span><span><i style="background:${ORANGE}"></i>Markise draußen</span></div></section>`;
+  }
+  private dagegen(m: any) {
+    if (!m.gruende.length && !m.frost) return nothing;
+    return html`<section class="k hinweise"><h2 class="gross-titel">${linie("info", 22)}${draussen(m) ? "Das spricht fürs Einfahren" : "Das spricht gegen das Ausfahren"}</h2>${[...m.gruende, ...(m.frost ? [{ art: "frost", text: m.frost }] : [])].map((g: any) => { const f = g.hart ? ROT : ORANGE; return html`<div class="hz" style="--hf:${f}"><div class="r oben"><i class="hz-b">${glas(ABILD[g.art] ?? "schnee", "", 40)}</i><div class="w1"><b>${g.text}</b><span class="mm">${g.hart ? "gilt immer" : g.art === "blind" ? "sicherheitshalber" : "fährst du trotzdem aus, lässt der Server sie deswegen in Ruhe"}</span></div></div></div>`; })}</section>`;
+  }
+  private stufe(m: any) {
+    const w = (v: string, t: string, u: string) => html`<label class=${m.stufe === v ? "an" : ""}><input type="radio" name="stufe" .checked=${m.stufe === v} ?disabled=${!this.admin || this.tut} @change=${() => this.setze(m.platz, { stufe: v }, v === "schuetzen" ? "Der Server schützt sie jetzt" : "Der Server fährt nichts mehr von selbst")}><span><b>${t}</b><span class="mm">${u}</span></span></label>`;
+    const r = m.regeln, bei = ["Wind", r.gewitter && "Gewitter", r.regen && "Regen", r.abend && "am Abend"].filter(Boolean) as string[];
+    return html`<section class="k"><h2>Wie viel darf der Server?</h2><div class="wahlz" role="radiogroup" aria-label="Wie viel darf der Server?">${w("knoepfe", "Nur Knöpfe", "Du fährst, er fährt nichts von selbst")}${w("schuetzen", "Schützen", `Er fährt sie ein bei ${bei.length > 1 ? `${bei.slice(0, -1).join(", ")} und ${bei.at(-1)}` : bei[0]}`)}</div><p class="mm" style="margin-top:10px">Von selbst ausfahren kann er noch nicht. Das folgt mit dem Beschatten.</p>${m.stufe === "schuetzen" && this.d.lage.stumm ? html`<p class="mm" style="margin-top:8px"><b>Noch ohne Handy:</b> Bleibt sie bei Gefahr draußen, steht das nur hier. Wähle unter „Meldungen“ ein Handy und schalte den Server laut.</p>` : nothing}</section>`;
+  }
+  private verlauf(m: any) {
+    const name = (f: any) => f.ziel === 0 ? "Eingefahren" : f.ziel === 100 ? "Ausgefahren" : `Auf ${f.ziel} % gefahren`;
+    const zusatz: Record<string, string> = { laeuft: "fährt gerade", fehlt: "nicht angekommen", gestoppt: "unterwegs angehalten", abgebrochen: "abgebrochen", offen: "ohne Rückmeldung" };
+    return html`<section class="k"><h2>Was sie getan hat</h2>${m.verlauf.length ? m.verlauf.slice(0, 8).map((f: any) => { const s = f.wer === "Server", g = s ? f.grund : f.wer === "Hand" ? "am Schalter oder in Home Assistant" : `von ${f.wer}`;
+      return html`<div class="z">${glas(f.stand === "fehlt" ? "achtung" : s ? "schild" : "person", f.stand === "fehlt" ? ORANGE : s ? GRUEN : "", 36)}<div class="w1"><b>${name(f)}${zusatz[f.stand] ? html`<span class="mm">${zusatz[f.stand]}${f.text ? `: ${f.text}` : ""}</span>` : nothing}</b><span class="mm">${wann(f.zeit)}${g ? ` · ${g}` : ""}</span></div></div>`; }) : html`<p class="m">Noch nichts. Hier steht jede Fahrt mit ihrem Grund.</p>`}</section>`;
+  }
+
+  // ---- Fahrprobe
+  private fahrprobe(m: any) {
+    const x: Probe = this.probe && this.probe.p === m.platz ? this.probe : { p: m.platz, was: "open", schritt: "start" }, hart = m.gruende.find((g: any) => g.hart);
+    const los = () => this.tue(async () => { const r = await ruf(`markise/${m.platz}/probe`, { was: x.was }); this.probe = { ...x, schritt: "frage", angehalten: r.angehalten }; });
+    const sah = (was: string) => this.tue(async () => {
+      const r = await ruf(`markise/${m.platz}/probe`, { sah: was });
+      if (r.fertig) { this.probe = null; await this.lade(); sag("Die Richtung stimmt jetzt"); geh("markise/grenzen/" + m.platz); }
+      else this.probe = r.naechste ? { p: m.platz, was: r.naechste, schritt: "start" } : { p: m.platz, was: "open", schritt: "nichts" };
+    });
+    return html`<div class="schmal stapel"><section class="k held marke">${szene(x.schritt === "frage" ? 18 : 4)}<div class="heldtext"><p class="hallo">${x.schritt === "frage" ? "Was ist passiert?" : x.schritt === "nichts" ? "Sie hat sich nicht bewegt" : x.was === "close" ? "Jetzt in die andere Richtung" : "Stell dich so hin, dass du sie siehst"}</p>
+      <p class="satz">${x.schritt === "frage" ? x.angehalten ? "Der Server hat sie kurz fahren lassen und angehalten." : "Dein Antrieb kennt kein Anhalten. Er fährt ganz durch." : x.schritt === "nichts" ? "Bewege sie einmal in Home Assistant. Geht es dort auch nicht, liegt es am Antrieb oder an seiner Verbindung." : m.stand.halt ? "Der Server fährt sie zwei Sekunden lang und hält dann an." : "Der Server fährt sie einmal. Dein Antrieb kennt kein Anhalten, also fährt sie ganz durch."}</p></div></section>
+      ${x.schritt === "frage" ? html`<section class="k stapel"><button class="b h voll" ?disabled=${this.tut} @click=${() => sah("raus")}>Sie kam heraus</button><button class="b voll" ?disabled=${this.tut} @click=${() => sah("rein")}>Sie fuhr hinein</button><button class="b voll" ?disabled=${this.tut} @click=${() => sah("nichts")}>Nichts hat sich bewegt</button></section>`
+        : html`<section class="k"><p class="m">Halte den Platz unter der Markise frei. Manche Antriebe zählen andersherum. Nach der Probe weiß der Server, wo „ein“ ist.</p>${hart ? html`<p class="fehler" style="margin-top:10px">Gerade nicht: ${hart.text}.</p>` : !m.stand.da ? html`<p class="fehler" style="margin-top:10px">Der Antrieb antwortet gerade nicht.</p>` : nothing}
+          <button class="b h voll" style="margin-top:12px" ?disabled=${this.tut || !!hart || !m.stand.da} @click=${los}>${this.tut ? "Sie fährt …" : x.schritt === "nichts" ? "Noch einmal versuchen" : "Kurz fahren"}</button></section>`}</div>`;
+  }
+
+  // ---- Grenzen
+  private grenzen(m: any) {
+    const fest = !this.admin || this.tut, r = m.regeln, k = this.d.lage.klassen, alle = [20, 25, 28, 30, 33, 38, 42, 45, 49, 55, 60]; if (!alle.includes(m.grenze)) alle.push(m.grenze);
+    const w = (v: string, t: string) => html`<label class=${m.klasse === v ? "an" : ""}><input type="radio" name="klasse" .checked=${m.klasse === v} ?disabled=${fest} @change=${() => this.setze(m.platz, { klasse: v })}><span><b>${t}</b><span class="mm">${v === "?" ? `vorerst ab ${k[v]} km/h, bitte nachsehen` : `fährt ein ab ${k[v]} km/h`}</span></span></label>`;
+    return html`<div class="g2"><section class="k"><h2>Was verträgt deine Markise?</h2><p class="m" style="margin-bottom:12px">Die Windklasse steht auf dem Typenschild oder in der Anleitung.</p>
+        <div class="wahlz" role="radiogroup" aria-label="Windklasse">${w("0", "Klasse 0")}${w("1", "Klasse 1")}${w("2", "Klasse 2")}${w("3", "Klasse 3")}${w("?", "Weiß ich nicht")}</div>
+        <label class="schalter" style="margin-top:8px"><span><b>Eigene Grenze</b><span class="mm">Böen, ab denen sie einfährt</span></span><select ?disabled=${fest} @change=${(e: any) => this.setze(m.platz, { grenze: +e.target.value })}>${alle.sort((a, b) => a - b).map((v) => html`<option value=${v} ?selected=${v === m.grenze}>${v} km/h</option>`)}</select></label></section>
+      <div class="stapel"><section class="k"><h2>Außerdem einfahren</h2>${schalter("Bei Regen", "sobald es bei dir ankommt", r.regen, (v) => this.setze(m.platz, { regen: v }), fest, true)}${schalter("Bei Gewitter", "eine Stunde vorher", r.gewitter, (v) => this.setze(m.platz, { gewitter: v }), fest)}${schalter("Am Abend", "bei Sonnenuntergang", r.abend, (v) => this.setze(m.platz, { abend: v }), fest)}</section>
+        <section class="k"><h2>Wann er bei Wind fährt</h2><p class="m">Sofort, wenn eine Böe die Grenze erreicht. Kündigt die Vorhersage solche Böen an, fährt sie ${this.d.lage.wind?.eigen ? "eine halbe Stunde" : "eine Stunde"} vorher ein.${this.d.lage.wind?.eigen ? "" : " Mit einem eigenen Windmesser reicht eine halbe Stunde."}</p></section>
+        ${m.stufe === "knoepfe" ? html`<button class="b h voll" ?disabled=${fest} @click=${async () => { if (await this.setze(m.platz, { stufe: "schuetzen" }, "Der Server schützt sie jetzt")) geh("markise"); }}>${linie("schild")}Jetzt schützen</button><button class="b voll" @click=${weg("markise")}>Erst einmal nur Knöpfe</button>` : html`<button class="b voll" @click=${weg("markise")}>Fertig</button>`}
+        <button class="b voll" @click=${weg("markise/probe/" + m.platz)}>Fahrprobe wiederholen</button></div></div>`;
+  }
+  private plaetze() {
+    const l = this.d.plaetze, mehr = l.filter((x: any) => x.mehr), frei = mehr.find((x: any) => !x.inhalt);
+    return html`<div class="schmal stapel">${l.filter((x: any) => !x.mehr || x.inhalt).map((x: any) => platzKarte("markise", x))}
+      ${frei ? html`<button class="b voll" @click=${weg("markise/platz/" + frei.id)}>${linie("plus")}Weitere Markise</button>` : nothing}
+      <p class="mm mitte">Der Server bewegt nur, was hier als Markise sitzt. Tore und Türen nimmt er nicht an.</p></div>`;
+  }
+}
+customElements.define("sw-markise", Markise);
+
+/** Kleine Karte für die Startseite. */
+export function markisenKarte(d: any) {
+  if (!d?.bereit || !d.lage.liste.some((m: any) => m.probe)) return nothing;
+  return html`<section class="k"><h2>Markise</h2>${d.lage.liste.filter((m: any) => m.probe).map((m: any) => html`<a class="z" href="/markise" @click=${weg("markise")}>${glas("markise", m.stand.da ? "" : GRAU, 40)}<div class="w1"><b>${m.titel}</b><span class="mm">${d.lage.liste.length > 1 ? m.name + ". " : ""}${m.satz}</span></div>${linie("vor", 18)}</a>`)}</section>`;
+}

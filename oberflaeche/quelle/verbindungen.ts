@@ -42,12 +42,12 @@ class Verbindungen extends Seite {
       if (await this.tue(() => ruf("verbindungen/ha", Object.fromEntries(new FormData(e.target as HTMLFormElement))), "Verbunden")) { const z = dann || "verbindungen/geraete"; dann = ""; geh(z); }
     };
     if (this.d.direkt && (!ha || ha.direkt)) return html`<section class="k schmal"><div class="r">${glas("haus", TUERKIS, 50)}<div class="w1"><h3>Home Assistant</h3>${ha ? nothing : html`<span class="mm">Der Server läuft dort als App. Adresse und Schlüssel braucht er nicht.</span>`}</div>${ha ? stand(ha.stand) : nothing}</div>
-      ${ha?.stand.art === "gestoert" ? html`<p class="fehler" style="margin-top:12px">${ha.stand.text}</p>` : nothing}<p class="m" style="margin:12px 0">Der Server liest nur. Auf Wunsch schickt er Meldungen an deine Handys. Er schaltet nichts.</p>
+      ${ha?.stand.art === "gestoert" ? html`<p class="fehler" style="margin-top:12px">${ha.stand.text}</p>` : nothing}<p class="m" style="margin:12px 0">Der Server liest nur. Auf Wunsch schickt er Meldungen an deine Handys und fährt die Markise, die du auswählst. Sonst schaltet er nichts.</p>
       ${ha ? html`<button class="b rot" @click=${() => this.trenne(ha)}>Trennen</button>` : html`<button class="b h voll" ?disabled=${this.tut} @click=${async () => { if (await this.tue(() => ruf("verbindungen/ha", { direkt: true }), "Verbunden")) { const z = dann || "verbindungen/geraete"; dann = ""; geh(z); } }}>${this.tut ? "Verbindet …" : "Verbinden"}</button>`}</section>`;
     return html`<div class="g2"><form class="k" @submit=${los}><h2>${ha ? "Zugang ändern" : "Home Assistant verbinden"}</h2>
         <label class="feld">Adresse<input name="adresse" required maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.5:8123" .value=${ha?.adresse ?? ""}></label>
         <label class="feld">Zugriffsschlüssel${ha ? ", leer lassen, wenn er gleich bleibt" : ""}<input name="schluessel" type="password" ?required=${!ha} autocomplete="off"></label>
-        <button class="b h" ?disabled=${this.tut}>${this.tut ? "Prüft …" : ha ? "Prüfen und speichern" : "Verbinden"}</button><p class="mm">Der Server schaltet und ändert nichts in Home Assistant. Er liest nur, und auf Wunsch schickt er Meldungen an deine Handys.</p></form>
+        <button class="b h" ?disabled=${this.tut}>${this.tut ? "Prüft …" : ha ? "Prüfen und speichern" : "Verbinden"}</button><p class="mm">Der Server liest nur. Auf Wunsch schickt er Meldungen an deine Handys und fährt die Markise, die du auswählst. Sonst schaltet und ändert er nichts.</p></form>
       <div class="stapel"><section class="k"><h2>So bekommst du den Schlüssel</h2><ol class="folge"><li>Öffne Home Assistant und tippe unten links auf deinen Namen.</li><li>Öffne den Reiter „Sicherheit“.</li><li>Ganz unten bei „Langlebige Zugriffstoken“: „Token erstellen“.</li><li>Nenne ihn „Strom & Wärme“ und kopiere ihn hierher. Er wird nur einmal gezeigt.</li></ol><p class="mm" style="margin-top:8px">Ein Benutzer ohne Adminrechte reicht dafür aus.</p></section>
       ${ha ? html`<section class="k"><h2>Stand</h2><div class="z erst"><div class="w1"><b>${ha.stand.art === "gestoert" ? ha.stand.text : ha.stand.art === "ok" ? `Home Assistant ${this.d.ha?.version}` : "Wird verbunden"}</b><span class="mm">${ha.stand.zeit ? "letzter Wert " + wann(ha.stand.zeit) : ""}</span></div>${stand(ha.stand)}</div><button class="b rot" @click=${() => this.trenne(ha)}>Trennen</button></section>` : nothing}</div></div>`;
   }
@@ -90,7 +90,7 @@ class Auswahl extends Seite {
   async hole() { return ruf("ha/geraete"); }
   private an = (x: any) => this.wahl.get(x.fremd) ?? x.da;
   private tippe(x: any) {
-    if (this.fuer) return this.tue(() => ruf(`module/${this.modul}/plaetze/${this.fuer}`, { fremd: x.fremd }, "PUT").then((r) => geh("geraet/" + r.geraet)), `${x.name} ist auf dem Platz`);
+    if (this.fuer) return this.tue(() => ruf(`module/${this.modul}/plaetze/${this.fuer}`, { fremd: x.fremd }, "PUT").then((r) => geh(this.modul === "markise" ? "markise" : "geraet/" + r.geraet)), `${x.name} ist auf dem Platz`);
     const w = new Map(this.wahl), neu = !this.an(x);
     neu === x.da ? w.delete(x.fremd) : w.set(x.fremd, neu);
     this.wahl = w;

@@ -1,5 +1,5 @@
 """Spielt die WebSocket-Schnittstelle von Home Assistant. Befehle, die etwas ändern könnten, lassen den Test scheitern.
-Erlaubt sind nur Meldungen an Handys."""
+Erlaubt sind nur Meldungen an Handys und Fahrbefehle für die Markise „cover.markise“."""
 from aiohttp import web
 
 SCHLUESSEL = "gueltiger-schluessel-1234567890"
@@ -29,6 +29,25 @@ class HA:
         self.dienste = {"notify": {"mobile_app_iphone_von_joerg": {}, "mobile_app_pixel_9": {}, "persistent_notification": {}, "notify": {}}, "light": {"turn_on": {}}}
 
         self.statistik, self.prefs = None, None
+        self.fahrten, self.folgt = [], True
+
+    def markise(self, wert="closed", **attr):
+        """Eine Markise dazu. Ohne „folgt“ nimmt sie Befehle an, bewegt sich aber nicht."""
+        self.geraete.append({"id": "mk", "name": "Markise Terrasse", "name_by_user": None, "manufacturer": "Somfy", "model": "io", "area_id": None, "disabled_by": None, "entry_type": None, "primary_config_entry": "c1"})
+        x = e("cover.markise", "Markise Terrasse", "mk", "cover", "awning", wert)
+        x["_z"]["attributes"] |= {"supported_features": 15, "current_position": 0, **attr}
+        x["_z"]["attributes"] = {a: b for a, b in x["_z"]["attributes"].items() if b is not None}
+        self.ent += [x, e("cover.garage", "Garagentor", "wr", "cover", "garage", "closed")]
+
+    async def stelle(self, dienst, pos=None):
+        z = next(x for x in self.ent if x["entity_id"] == "cover.markise")["_z"]
+        if dienst == "stop_cover":
+            return
+        ziel = pos if pos is not None else 100 if dienst == "open_cover" else 0
+        z["state"] = "closed" if ziel == 0 else "open"
+        if "current_position" in z["attributes"]:
+            z["attributes"]["current_position"] = ziel
+        await self.ws.send_json({"id": self.abo, "type": "event", "event": {"c": {"cover.markise": {"+": {"s": z["state"], "a": z["attributes"], "lc": 3.0}}}}})
 
     def stat(self, d):
         """Zeilen wie in Home Assistant: Millisekunden, je Stunde oder Monat, nur wo es Werte gibt."""
@@ -95,6 +114,16 @@ class HA:
             elif t == "get_services":
                 r = self.dienste
             elif t == "call_service":
+                if d["domain"] == "cover":
+                    assert d["target"] == {"entity_id": "cover.markise"} and set(d) <= {"id", "type", "domain", "service", "target", "service_data"}, d
+                    self.fahrten.append((d["service"], (d.get("service_data") or {}).get("position")))
+                    if self.dienst_fehler:
+                        await ws.send_json({"id": i, "type": "result", "success": False, "error": {"code": "unauthorized", "message": self.dienst_fehler}})
+                        continue
+                    await ws.send_json({"id": i, "type": "result", "success": True, "result": {}})
+                    if self.folgt:
+                        await self.stelle(d["service"], (d.get("service_data") or {}).get("position"))
+                    continue
                 assert d["domain"] == "notify" and d["service"].startswith("mobile_app_"), d
                 if self.dienst_fehler:
                     await ws.send_json({"id": i, "type": "result", "success": False, "error": {"code": "home_assistant_error", "message": self.dienst_fehler}})

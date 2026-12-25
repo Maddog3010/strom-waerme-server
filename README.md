@@ -27,7 +27,7 @@ Der Server ist für das Heimnetz gedacht und spricht kein HTTPS. Öffne keinen P
 - **Wetter:** Abrufe beim Deutschen Wetterdienst und bei NINA, erst wenn du sie verbindest. Dabei steht dein Ort oder dein Landkreis in der Abfrage.
 - **Fronius:** wird nur im eigenen Netz angesprochen und nur gelesen. Nach dem Gerät sucht der Server erst, wenn du es antippst.
 - **Tibber:** Abrufe der Strompreise, erst wenn du Tibber verbindest. Der Schlüssel bleibt auf dem Server und geht nur an Tibber.
-- **Home Assistant:** wird nur im eigenen Netz angesprochen. Der Server liest dort und schaltet nichts. Einzige Ausnahme: Meldungen an die Handys, die du auswählst. Sie laufen über die Home-Assistant-App und damit über deren Push-Dienst bei Apple oder Google.
+- **Home Assistant:** wird nur im eigenen Netz angesprochen. Der Server liest dort. Zwei Ausnahmen gibt es: Er fährt die Markise, die du im Modul Markise auswählst, und sonst keinen Antrieb. Und er schickt Meldungen an die Handys, die du auswählst. Sie laufen über die Home-Assistant-App und damit über deren Push-Dienst bei Apple oder Google.
 
 ## Entwickeln
 

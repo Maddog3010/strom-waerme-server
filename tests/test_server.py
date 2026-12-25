@@ -22,7 +22,7 @@ async def test_ohne_anmeldung_kommt_niemand_an_daten(c):
         p = r.resource.canonical
         if not p.startswith("/api/") or p in frei or r.method == "HEAD":
             continue
-        weg = p.replace("{i}", "1").replace("{tat}", "x").replace("{art}", "ha").replace("{modul}", "wetter").replace("{platz}", "regen")
+        weg = p.replace("{i}", "1").replace("{tat}", "x").replace("{art}", "ha").replace("{modul}", "wetter").replace("{platz}", "regen").replace("{p}", "antrieb")
         for tat in (["pruefen", "installieren", "ueberspringen", "zurueck", "gesehen"] if "updates/{tat" in p else ["antworten", "schliessen"] if "tickets/{i}/{tat" in p else [""]):
             a = await c.request(r.method, re.sub(r"/x$", "/" + tat, weg) if tat else weg, json={})
             assert a.status == 401, (r.method, weg, tat, a.status)

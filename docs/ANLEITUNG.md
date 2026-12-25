@@ -77,7 +77,7 @@ curl -fsSL https://raw.githubusercontent.com/Maddog3010/strom-waerme-server/main
 4. Auf **Heute** steht unter **Erste Schritte**, was noch fehlt.
 5. Suchst du etwas, tippe oben auf die Lupe oder drücke Strg K. Den Farbton wählst du unter **Einstellen**, **Aussehen auf diesem Gerät**.
 
-Der Server liest in Home Assistant nur. Die einzige Ausnahme sind Meldungen an die Handys, die du auswählst.
+Der Server liest in Home Assistant nur. Zwei Ausnahmen gibt es: Meldungen an die Handys, die du auswählst, und Fahrbefehle für die Markise, die du im Modul Markise auf einen Platz setzt. Alle anderen Antriebe, Schalter und Tore bleiben gesperrt.
 
 ## Energie
 
@@ -132,6 +132,36 @@ Alle vier halten sich an die Ruhezeit und an „Heute stumm“. Solange der Serv
 Trage dort auch die Vergütung für die Einspeisung und den Grundpreis ein. Dann passt die Summe zu deiner Rechnung. Ändert sich der Tarif, wähle „ab heute“. Die Zeit davor bleibt dann, wie sie war.
 
 Der Schlüssel von Tibber gilt für dein ganzes Tibber-Konto. Er bleibt auf deinem Server und auch in dessen Sicherungen. Gib deshalb keine Sicherung weiter.
+
+## Markise
+
+Du brauchst eine Markise, die sich in Home Assistant aus- und einfahren lässt.
+
+1. Tippe in der Leiste auf **Markise** und wähle den Antrieb. Vorhersage, Windmesser und Regenmelder übernimmt der Server aus dem Modul Wetter, wenn sie dort schon sitzen.
+2. Mach die **Fahrprobe**. Stell dich so hin, dass du die Markise siehst, und halte den Platz darunter frei. Der Server fährt zwei Sekunden lang und fragt dann, was passiert ist. Ohne Probe fährt nichts.
+3. Wähle die **Windklasse**. Sie steht auf dem Typenschild oder in der Anleitung.
+
+   | Klasse | Sie fährt ein ab |
+   |---|---|
+   | 0 | 20 km/h |
+   | 1 | 28 km/h |
+   | 2 | 38 km/h |
+   | 3 | 49 km/h |
+   | weiß ich nicht | 28 km/h |
+
+4. Schalte **Schützen** ein. Mit **Nur Knöpfe** fährt der Server nichts von selbst.
+
+Der Server fährt die Markise ein:
+
+- sofort, wenn eine Böe die Grenze erreicht
+- eine halbe Stunde vor angekündigtem Wind, ohne eigenen Windmesser eine Stunde vorher
+- eine Stunde vor einem Gewitter
+- bei Regen und bei Sonnenuntergang
+- wenn eine halbe Stunde lang jeder Wetterwert fehlt
+
+Fährst du sie im Regen oder am Abend bewusst aus, lässt der Server sie aus diesem Grund bis zum nächsten Morgen in Ruhe. Vor Wind und Gewitter schützt er weiter. Kommt sie nicht an, versucht er es noch einmal und meldet sich dann.
+
+Der Server ersetzt keinen Windwächter am Motor. Ohne Strom, WLAN oder Home Assistant fährt er nichts. Am Wandtablet gehen nur Einfahren und Anhalten.
 
 ## Handys
 

@@ -10,7 +10,7 @@ export interface Hinweis { id: string; stufe: number; farbe: string; bild: Symbo
 const ORANGE = "#fb923c", GRUEN = "#34d399", BLAU = "#60a5fa", GRAU = "#94a3b8";
 const STROM: Record<string, [Symbol | HdName, string, string]> = { anlage: ["dach", ORANGE, "Energie"], uebrig: ["energyMix", GRUEN, "Tipp"], mehr: ["haus", ORANGE, "Energie"], quellen: ["achtung", ORANGE, "Energie"] };
 
-export function hinweise(w: any, e: any, stand: Stand): Hinweis[] {
+export function hinweise(w: any, e: any, stand: Stand, m: any = null): Hinweis[] {
   const r: Hinweis[] = [], admin = stand.wer?.rolle === "admin";
   if (w?.bereit) {
     const { alt, liste } = neuigkeiten(w, true);
@@ -26,6 +26,12 @@ export function hinweise(w: any, e: any, stand: Stand): Hinweis[] {
   if (e?.bereit) {
     for (const x of e.auffaellig ?? []) { const [b, f, a] = STROM[x.art] ?? STROM.quellen; r.push({ id: "s" + x.titel + x.text, stufe: x.art === "uebrig" ? 4 : 8, farbe: f, bild: b, bf: f, titel: x.titel, text: x.text, art: a, ziel: "energie" }); }
     if (admin) for (const f of e.fragen ?? []) r.push({ id: "f" + f.id, stufe: 5, farbe: BLAU, bild: "energyMix", titel: "Eine kurze Frage", text: `Bei ${f.name} ist noch etwas offen.`, art: "Energie", ziel: "energie" });
+  }
+  for (const x of m?.liste ?? []) {
+    const n = x.naechste, g = x.gruende.find((y: any) => y.hart), mehr = m.liste.length > 1 ? x.name : "Markise";
+    if (x.not) r.push({ id: "mk" + x.platz, stufe: 25, farbe: "#f87171", bild: "markise", titel: x.titel, text: x.satz, art: mehr, ziel: "markise" });
+    else if (x.probe && x.stand.drin === false && !g && n?.hart && n.los < Date.now() / 1000 + 3 * 3600) r.push({ id: "mw" + x.platz, stufe: 7, farbe: ORANGE, bild: "wind", titel: `${n.was} ab ${uhr(n.ab)}`, text: x.stufe === "schuetzen" ? `Der Server fährt sie um ${uhr(n.los)} ein.` : "Fahre sie bitte vorher ein.", art: mehr, ziel: "markise" });
+    else if (!x.probe && admin) r.push({ id: "mp" + x.platz, stufe: 5, farbe: BLAU, bild: "markise", titel: "Es fehlt noch die Fahrprobe", text: `${x.name} ist noch nicht geschützt.`, art: "Markise", ziel: "markise/probe/" + x.platz });
   }
   if (stand.antworten) r.push({ id: "t", stufe: 3, farbe: BLAU, bild: "brief", titel: "Neue Antwort", text: "auf dein Ticket", art: "Hilfe", ziel: "tickets" });
   if (stand.update && admin) r.push({ id: "u", stufe: 2, farbe: GRUEN, bild: "runter", titel: "Update liegt bereit", text: "geladen und geprüft", art: "Server", ziel: "updates" });

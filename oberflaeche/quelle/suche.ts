@@ -10,6 +10,8 @@ const SEITEN: Treffer[] = [
   { t: "Heute", u: "Startseite", w: "start übersicht", b: "haus", ziel: "heute" },
   { t: "Energie", u: "Tag, Woche, Monat, Jahr", w: "strom solar verbrauch netz hausfluss kosten geld", b: "energyMix", ziel: "energie" },
   { t: "Wetter", u: "Warnungen, Vorhersage, Regenradar", w: "regen radar wind temperatur dwd vorhersage", b: "sonnewolke", ziel: "wetter" },
+  { t: "Markise", u: "Fahren und schützen", w: "ausfahren einfahren sonnenschutz beschattung terrasse schatten", b: "markise", ziel: "markise" },
+  { t: "Quellen für Markise", u: "Antrieb, Windmesser, Regenmelder", w: "platz plätze motor somfy weitere markise", b: "zahn", ziel: "markise/plaetze", wer: "admin" },
   { t: "Meldungen", u: "Handys, Ruhezeit, Erinnerungen", w: "handy push ruhe leise laut nachricht benachrichtigung probealarm", b: "ton", ziel: "melden", wer: "mensch" },
   { t: "Strom übrig", u: "Meldungen", w: "überschuss waschmaschine einspeisung", b: "energyMix", ziel: "melden", wer: "mensch" },
   { t: "Ungewöhnlicher Verbrauch", u: "Meldungen", w: "herd vergessen mehr", b: "haus", ziel: "melden", wer: "mensch" },
@@ -48,7 +50,7 @@ class Suche extends LitElement {
       design === "hell" ? { t: "Dunkel schalten", u: "Befehl", w: "design nacht", b: "mond", tu: () => geraet.setze("design", "dunkel") } : { t: "Hell schalten", u: "Befehl", w: "design tag", b: "sonne", tu: () => geraet.setze("design", "hell") },
       { t: "Abmelden", u: "Befehl", w: "raus logout", b: "zurueck", tu: () => abmelden(wer) }];
     const da = [...SEITEN, ...befehle].filter((x) => !x.wer || wer.rolle === "admin" || (x.wer === "mensch" && wer.rolle === "familie"));
-    if (!q.length) return da.filter((x) => ["Heute", "Energie", "Wetter", "Meldungen", "Heute stumm", "Fehler-Check", "Dunkel schalten", "Hell schalten"].includes(x.t));
+    if (!q.length) return da.filter((x) => ["Heute", "Energie", "Wetter", "Markise", "Meldungen", "Heute stumm", "Fehler-Check", "Dunkel schalten", "Hell schalten"].includes(x.t));
     const punkte = (x: Treffer) => { const t = x.t.toLowerCase(), a = `${t} ${x.u} ${x.w}`.toLowerCase(); return q.every((s) => a.includes(s)) ? (t.startsWith(q[0]) ? 0 : t.includes(q[0]) ? 1 : 2) : 9; };
     return da.map((x) => [punkte(x), x] as [number, Treffer]).filter(([p]) => p < 9).sort((a, b) => a[0] - b[0]).map(([, x]) => x).slice(0, 8);
   }

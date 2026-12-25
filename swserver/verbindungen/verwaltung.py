@@ -195,6 +195,12 @@ class Verwaltung:
             if not (e := arten.ordne("strompreis", b["ent"]).get(rolle)):
                 raise Stoerung("Dieses Gerät kennt keinen Strompreis in Euro oder Cent je kWh.")
             neu[rolle] = e
+        if "markise" in erlaubt:
+            e = next((x for x in b["ent"] if x["e"] == neu.get("behang")), None)
+            if not e:
+                raise Stoerung("Dieses Gerät hat keinen Antrieb, den der Server fahren kann.")
+            if arten.ist_tor({**e, "name": f"{g['name']} {e['name']}"}):
+                raise Stoerung("Das ist ein Tor oder eine Tür. Auf diesen Platz gehört nur eine Markise.")
         if (art, neu) != (g["art"], g["zuordnung"]):
             self.sp.tu("UPDATE geraet SET art=?, zuordnung=?, richtung=? WHERE id=?", art, json.dumps(neu), g["richtung"] if art == g["art"] else 0, i)
             ha.neu_waehlen.set()
@@ -254,6 +260,8 @@ class Verwaltung:
         haupt = next((f"{arten.schreib(w[n]['wert'], w[n]['einheit'])}" for n in ("leistung", "ladung", "temp", "regenrate", "regensumme", "boeen", "wind", "preis") if n in w and isinstance(w[n]["wert"], (int, float)) and not isinstance(w[n]["wert"], bool)), "")
         if not haupt and "nass" in w and w["nass"]["wert"] is not None:
             haupt = "nass" if w["nass"]["wert"] else "trocken"
+        if not haupt and "behang" in w and (e := next((x for x in self.ha.entitaeten(g["fremd"]) if x["e"] == g["zuordnung"]["behang"]), None) if self.ha else None):
+            haupt = arten.behang(e) if w["behang"]["wert"] is not None else ""
         if g["art"] == "zaehler" and g["richtung"] and isinstance(l := (w.get("leistung") or {}).get("wert"), float):
             haupt = f"{watt(l)} {'Bezug' if l >= 0 else 'Einspeisung'}"
         if g["art"] == "zaehler" and isinstance(p := (w.get("leistung_ein") or {}).get("wert"), float):      # zwei Sensoren, je Richtung einer

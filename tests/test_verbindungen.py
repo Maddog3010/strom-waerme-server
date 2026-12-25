@@ -310,7 +310,7 @@ async def test_nach_neustart_laeuft_alles_weiter(mit_ha, n, tmp_path):
 # ---- Geräte erkennen
 @pytest.mark.parametrize("name,ent,art", [
     ("go-eCharger", [("sensor", "power", "Leistung")], "wallbox"), ("BYD Battery-Box", [("sensor", "battery", "SoC"), ("sensor", "power", "Leistung")], "speicher"), ("Shelly 3EM", [("sensor", "power", "Leistung")], "zaehler"),
-    ("Shelly Plug", [("switch", "", "Schalter"), ("sensor", "power", "Leistung")], "steckdose"), ("Bad", [("climate", "", "Bad"), ("sensor", "temperature", "Temperatur")], "heizung"), ("Markise", [("cover", "awning", "Markise")], "beschattung"),
+    ("Shelly Plug", [("switch", "", "Schalter"), ("sensor", "power", "Leistung")], "steckdose"), ("Bad", [("climate", "", "Bad"), ("sensor", "temperature", "Temperatur")], "heizung"), ("Markise", [("cover", "awning", "Markise")], "markise"), ("Rollo Bad", [("cover", "shutter", "Rollo Bad")], "beschattung"), ("Sonnensegel Süd", [("cover", "", "Segel")], "markise"),
     ("Garage", [("cover", "garage", "Garage")], "tor"), ("Fenster Bad", [("binary_sensor", "window", "Fenster")], "fenster"), ("Keller", [("binary_sensor", "moisture", "Wasser")], "wasser"), ("Regensensor", [("binary_sensor", "moisture", "Regen")], "regenmelder"),
     ("Flur", [("sensor", "temperature", "Temperatur"), ("sensor", "humidity", "Feuchte")], "raumklima"), ("Router", [("sensor", "data_rate", "Download")], "sonst")])
 def test_erkennen(name, ent, art):

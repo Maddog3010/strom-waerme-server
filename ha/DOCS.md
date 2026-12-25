@@ -16,6 +16,12 @@ Den Strompreis nimmst du unter „Quellen“ direkt von Tibber, aus Home Assista
 
 Unter „Quellen“ wählst du auch große Verbraucher und übernimmst die alten Stundenwerte aus Home Assistant. Unter „Einstellen“, „Meldungen“ sagst du, was der Server zum Strom melden soll.
 
+## Markise
+
+Tippe in der Leiste auf „Markise“ und wähle den Antrieb aus Home Assistant. Danach folgt die Fahrprobe: Der Server fährt kurz, und du sagst, ob sie herauskam oder hineinfuhr. Stelle dann die Windklasse ein und schalte „Schützen“ ein.
+
+Der Server fährt die Markise bei Böen über der Grenze sofort ein, bei angekündigtem Wind, Gewitter und Regen vorher und abends bei Sonnenuntergang. Ein eigener Windmesser macht den Schutz besser. Einen Windwächter am Motor ersetzt der Server nicht, denn ohne Strom, WLAN oder Home Assistant fährt er nichts.
+
 ## Handys
 
 Unter „Einstellen“, „Meldungen“ wählst du Handys mit der Home-Assistant-App aus. Der Server startet leise: Er schreibt erst nur auf, was er gemeldet hätte. Passt es, schaltest du ihn dort laut.
@@ -36,7 +42,7 @@ Die Sicherung von Home Assistant enthält alles. Für einen sauberen Stand hält
 
 ## Was die App in Home Assistant darf
 
-Der Zugang über Home Assistant kennt keine Abstufung. Der Server begrenzt sich deshalb selbst: Er liest Geräte und Werte und schickt Meldungen an die Handys, die du auswählst. Jeden anderen Befehl lehnt er ab, bevor er hinausgeht.
+Der Zugang über Home Assistant kennt keine Abstufung. Der Server begrenzt sich deshalb selbst: Er liest Geräte und Werte, schickt Meldungen an die Handys, die du auswählst, und fährt nur die Markise, die im Modul Markise auf einem Platz sitzt. Jeden anderen Befehl lehnt er ab, bevor er hinausgeht.
 
 ## Von unterwegs
 

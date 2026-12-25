@@ -13,15 +13,15 @@ export const datumLang = (d = new Date()) => d.toLocaleDateString("de", { weekda
 const ROLLE = { admin: "Admin", familie: "Familie", tablet: "Wandtablet" };
 
 class Kopf extends LitElement {
-  static properties = { stand: { attribute: false }, titel: {}, unter: {}, symbol: {}, zurueck: { attribute: false }, oben: { attribute: false }, offen: { state: true }, w: { state: true }, e: { state: true } };
+  static properties = { stand: { attribute: false }, titel: {}, unter: {}, symbol: {}, zurueck: { attribute: false }, oben: { attribute: false }, offen: { state: true }, w: { state: true }, e: { state: true }, m: { state: true } };
   declare stand: Stand; declare titel: string; declare unter: string; declare symbol: Symbol | HdName; declare zurueck: (() => void) | null; declare oben: boolean;
-  declare offen: "" | "glocke" | "profil" | "suche"; declare w: any; declare e: any;
-  constructor() { super(); this.offen = ""; this.w = this.e = null; this.zurueck = null; }
+  declare offen: "" | "glocke" | "profil" | "suche"; declare w: any; declare e: any; declare m: any;
+  constructor() { super(); this.offen = ""; this.w = this.e = this.m = null; this.zurueck = null; }
   createRenderRoot() { return this; }
   private lade = async (ev?: Event) => {
     const was = (ev as CustomEvent)?.detail;
-    if (was && !["alles", "werte", "melden", "verbindungen"].includes(was)) return;
-    try { const [w, e] = await Promise.all([ruf("module/wetter"), ruf("module/energie")]); this.w = w.lage; this.e = e.bereit ? e.lage : null; } catch { /* die Seite selbst sagt, wenn der Server fehlt */ }
+    if (was && !["alles", "werte", "melden", "verbindungen", "markise"].includes(was)) return;
+    try { const [w, e, m] = await Promise.all([ruf("module/wetter"), ruf("module/energie"), ruf("module/markise")]); this.w = w.lage; this.m = m.bereit ? m.lage : null; this.e = e.bereit ? e.lage : null; } catch { /* die Seite selbst sagt, wenn der Server fehlt */ }
   };
   private aussen = (ev: Event) => { if ((this.offen === "glocke" || this.offen === "profil") && !this.contains(ev.target as Node)) this.offen = ""; };
   private taste = (ev: KeyboardEvent) => {
@@ -47,7 +47,7 @@ class Kopf extends LitElement {
       <p class="mm" style="margin-top:8px">Version ${this.stand.version}${this.stand.kanal === "beta" ? ", Kanal Beta" : ""}</p></div>`;
   }
   render() {
-    const w = this.w, t = w?.werte?.temp, l = hinweise(w, this.e, this.stand), schlimm = l.some((h) => h.stufe >= 12), auf = (x: "glocke" | "profil") => () => { this.offen = this.offen === x ? "" : x; };
+    const w = this.w, t = w?.werte?.temp, l = hinweise(w, this.e, this.stand, this.m), schlimm = l.some((h) => h.stufe >= 12), auf = (x: "glocke" | "profil") => () => { this.offen = this.offen === x ? "" : x; };
     const mac = /Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2;
     return html`<header class="k kopf">${this.zurueck ? html`<button class="b rund ${this.oben ? "nurschmal" : ""}" aria-label="Zurück" @click=${this.zurueck}>${linie("zurueck")}</button>` : nothing}${!this.zurueck || this.oben ? html`<span class="kopfbild ${this.oben ? "nurweit" : ""}">${glas(this.symbol, "", 38)}</span>` : nothing}
       <div class="titel"><h1 tabindex="-1">${this.titel}</h1>${this.unter ? html`<span>${this.unter}</span>` : nothing}</div>
